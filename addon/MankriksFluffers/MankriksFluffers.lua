@@ -3,6 +3,7 @@
 -- Writes to SavedVariables, one record per guild this account is in:
 --   MankriksFluffersDB.guilds["Guild - Realm"].roster   every member, online or not
 --   MankriksFluffersDB.guilds["Guild - Realm"].bank     each bank tab you have opened
+--   MankriksFluffersDB.guilds["Guild - Realm"].raids    who came to each raid (Raid.lua)
 -- and one record per character you play:
 --   MankriksFluffersDB.characters["Name - Realm"].professions   levels and recipes
 -- The game only writes SavedVariables on logout or /reload. After that the
@@ -39,13 +40,15 @@ local function ago(stamp)
 end
 
 -- Forever characters have a surname, which UnitName returns second.
-local function playerName()
-    local first, surname = UnitName("player")
+local function unitName(unit)
+    local first, surname = UnitName(unit)
     if type(surname) == "string" and surname ~= "" then
         return first .. " " .. surname
     end
     return first
 end
+
+local function playerName() return unitName("player") end
 
 -- Roster names can carry a "-Realm" suffix; drop it for our own realm.
 local function shortName(name)
@@ -120,6 +123,10 @@ local function guildRecord()
     guild.faction = UnitFactionGroup("player")
     return guild
 end
+
+-- What Raid.lua needs from here.
+shared.say, shared.shortName, shared.unitName = say, shortName, unitName
+shared.guildRecord = guildRecord
 
 ---------------------------------------------------------------------------
 -- Roster
@@ -613,7 +620,7 @@ for _, event in ipairs({
     "GUILDBANKBAGSLOTS_CHANGED", "SKILL_LINES_CHANGED", "TRADE_SKILL_SHOW",
     "TRADE_SKILL_UPDATE", "TRADE_SKILL_LIST_UPDATE",
     "TRADE_SKILL_DATA_SOURCE_CHANGED", "NEW_RECIPE_LEARNED", "CRAFT_SHOW",
-    "CRAFT_UPDATE"
+    "CRAFT_UPDATE", "GROUP_ROSTER_UPDATE", "RAID_ROSTER_UPDATE"
 }) do pcall(frame.RegisterEvent, frame, event) end
 
 frame:SetScript("OnEvent", function(_, event, arg1)
@@ -636,6 +643,12 @@ frame:SetScript("OnEvent", function(_, event, arg1)
         scanRoster(false)
     elseif event == "GUILDBANKBAGSLOTS_CHANGED" then
         scanBankTab()
+    elseif event == "GROUP_ROSTER_UPDATE" or event == "RAID_ROSTER_UPDATE" then
+        -- Someone joined or left the group: note who is here for the raid.
+        if shared.raid then
+            shared.raid.seen()
+            shared.raid.refresh()
+        end
     else
         -- Every other event is a profession window opening or changing.
         scanWindowsSoon()
@@ -675,10 +688,16 @@ SlashCmdList["MANKRIKSFLUFFERS"] = function(msg)
         else
             say("type /reload to save.")
         end
+    elseif command == "raid" then
+        -- The rest keeps its capitals: it can be a roster string.
+        if shared.raid then
+            shared.raid.command((msg or ""):match("^%s*%S+%s*(.*)$"))
+        end
     elseif command == "" or command == "status" then
         status()
     else
         say("/gh status shows what is saved; /gh scan saves the roster now; " ..
-                "/gh sync reloads the interface so the game saves it.")
+                "/gh sync reloads the interface so the game saves it; " ..
+                "/gh raid takes a raid roster from the website.")
     end
 end

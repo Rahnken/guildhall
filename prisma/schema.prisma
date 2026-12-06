@@ -137,6 +137,16 @@ model Event {
   rosterPublishedAt DateTime?
   /// For a weekly event, last week's occurrence, to copy its roster from.
   previousId  Int?
+  /// The raid's post in Discord, once there is one; both empty before.
+  discordChannelId String @default("")
+  discordMessageId String @default("")
+  /// When the post's buttons were taken off, after the raid.
+  postClosedAt DateTime?
+  /// When the "starting soon" reminder went out; null until then.
+  reminderSentAt DateTime?
+  /// When and by whom attendance was last uploaded from the addon.
+  attendanceAt DateTime?
+  attendanceBy String   @default("")
   signups     EventSignup[]
   slots       RosterSlot[]
 
@@ -205,9 +215,22 @@ model RosterSlot {
   guestName   String     @default("")
   /// tank, healer or damage.
   role        String
+  /// Whether the leader's addon saw them in the raid; null until attendance
+  /// is uploaded, and always null for a guest.
+  attended    Boolean?
 
   @@unique([eventId, position])
   @@index([characterId])
+}
+
+/// Where and when raids are posted in Discord. Officers set it on the
+/// Settings page.
+model RaidSettings {
+  id              Int    @id @default(1)
+  /// The channel raid posts go to; empty posts nothing.
+  channelId       String @default("")
+  /// How long before a raid the reminder goes out; 0 sends none.
+  reminderMinutes Int    @default(60)
 }
 
 model BankTab {

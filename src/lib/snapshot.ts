@@ -41,11 +41,23 @@ export type Snapshot = {
     tabCount: number | null
     tabs: Array<BankTabSnapshot>
   }
+  /** Who the addon saw in the group at each raid it had a roster for. */
+  raids: Array<RaidAttendance>
+}
+
+export type RaidAttendance = {
+  /** The event's id on the site, from the roster string. */
+  eventId: number
+  /** Unix seconds: when someone was last noted. */
+  recordedAt: number
+  seen: Array<string>
 }
 
 const MAX_MEMBERS = 2000
 const MAX_TABS = 20
 const MAX_ITEMS = 200
+const MAX_RAIDS = 50
+const MAX_SEEN = 200
 
 type Loose = Record<string, unknown>
 
@@ -129,6 +141,19 @@ export function parseSnapshot(input: unknown): Snapshot {
   if (!roster && tabs.length === 0)
     throw new Error('Snapshot has neither a roster nor any bank tabs')
 
+  const raids: Array<RaidAttendance> = []
+  for (const entry of list(raw.raids).slice(0, MAX_RAIDS)) {
+    const r = record(entry)
+    const eventId = whole(r.eventId)
+    const recordedAt = whole(r.recordedAt)
+    if (!eventId || !recordedAt) continue
+    const seen = list(r.seen)
+      .slice(0, MAX_SEEN)
+      .map((n) => text(n, 60))
+      .filter(Boolean)
+    raids.push({ eventId, recordedAt, seen })
+  }
+
   return {
     guild: { name, realm, faction: text(guild.faction, 20) },
     roster,
@@ -137,6 +162,7 @@ export function parseSnapshot(input: unknown): Snapshot {
       tabCount: whole(rawBank.tabCount),
       tabs,
     },
+    raids,
   }
 }
 
@@ -177,6 +203,15 @@ export function snapshotsFromSavedVariables(source: string): Array<Snapshot> {
               }
             }),
           },
+          // seen is a set in Lua: { ["Rahn Ken"] = true }.
+          raids: list(g.raids).map((raw) => {
+            const r = record(raw)
+            return {
+              eventId: r.id,
+              recordedAt: r.at,
+              seen: Object.keys(record(r.seen)),
+            }
+          }),
         }),
       )
     } catch {
@@ -193,4 +228,7 @@ export const latest = (s: Snapshot): number =>
 export const describe = (s: Snapshot): string =>
   `${s.guild.name}${s.guild.realm ? ` (${s.guild.realm})` : ''}: ` +
   (s.roster ? `${s.roster.members.length} members` : 'no roster') +
-  `, ${s.bank.tabs.length} bank tab${s.bank.tabs.length === 1 ? '' : 's'}`
+  `, ${s.bank.tabs.length} bank tab${s.bank.tabs.length === 1 ? '' : 's'}` +
+  (s.raids.length > 0
+    ? `, attendance for ${s.raids.length} raid${s.raids.length === 1 ? '' : 's'}`
+    : '')

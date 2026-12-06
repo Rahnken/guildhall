@@ -10,6 +10,8 @@ export type IngestResult = {
   left: Array<string>
   milestones: Array<{ name: string; level: number }>
   bankTabsUpdated: number
+  /** Raids whose attendance this upload set or brought up to date. */
+  raidsRecorded: number
 }
 
 /** A refusal the uploader should see as-is (wrong guild, bad timestamps). */
@@ -59,6 +61,7 @@ export async function ingest(
       left: [],
       milestones: [],
       bankTabsUpdated: 0,
+      raidsRecorded: 0,
     }
 
     const roster = snapshot.roster
@@ -114,6 +117,30 @@ export async function ingest(
         where: { index: { gt: snapshot.bank.tabCount } },
       })
 
+    // Who came to each raid. Only the roster the site has counts: a place
+    // is marked as attended or not, and anyone else seen is ignored.
+    for (const raid of snapshot.raids) {
+      const recordedAt = new Date(raid.recordedAt * 1000)
+      const event = await tx.event.findUnique({
+        where: { id: raid.eventId },
+        include: { slots: { include: { character: true } } },
+      })
+      if (!event || event.slots.length === 0) continue
+      if (event.attendanceAt && event.attendanceAt >= recordedAt) continue
+      const seen = new Set(raid.seen.map((name) => name.toLowerCase()))
+      for (const slot of event.slots)
+        if (slot.character)
+          await tx.rosterSlot.update({
+            where: { id: slot.id },
+            data: { attended: seen.has(slot.character.name.toLowerCase()) },
+          })
+      await tx.event.update({
+        where: { id: event.id },
+        data: { attendanceAt: recordedAt, attendanceBy: uploadedBy },
+      })
+      out.raidsRecorded++
+    }
+
     const facts = {
       name: snapshot.guild.name,
       // A blank realm must not wipe the one already known.
@@ -134,7 +161,11 @@ export async function ingest(
 
     out.members = await tx.character.count()
     // Repeat uploads of the same data are not worth a history row.
-    if (out.roster === 'updated' || out.bankTabsUpdated > 0)
+    if (
+      out.roster === 'updated' ||
+      out.bankTabsUpdated > 0 ||
+      out.raidsRecorded > 0
+    )
       await tx.syncLog.create({
         data: { uploadedBy, summary: summarize(out) },
       })
@@ -155,6 +186,10 @@ export function summarize(r: IngestResult): string {
   if (r.bankTabsUpdated)
     parts.push(
       `${r.bankTabsUpdated} bank tab${r.bankTabsUpdated === 1 ? '' : 's'} updated`,
+    )
+  if (r.raidsRecorded)
+    parts.push(
+      `attendance recorded for ${r.raidsRecorded} raid${r.raidsRecorded === 1 ? '' : 's'}`,
     )
   return parts.join(', ') || 'nothing new'
 }

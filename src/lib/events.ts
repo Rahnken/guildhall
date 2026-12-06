@@ -62,6 +62,34 @@ export const GROUP_SIZE = 5
 /** The longest name a guest from outside the guild can be given. */
 export const GUEST_NAME_MAX = 24
 
+const ROLE_CODES: Record<string, string> = {
+  tank: 'T',
+  healer: 'H',
+  damage: 'D',
+}
+
+/**
+ * The roster as the addon reads it (addon/MankriksFluffers/Raid.lua):
+ *   MF1~<event id>~<title>~<name>=<T|H|D><group>~…
+ * It is pasted into the game, so it is kept short, and `~` and `=` cannot
+ * appear in a title or a name.
+ */
+export function rosterString(
+  event: { id: number; title: string },
+  slots: Array<{ position: number; role: string; name: string }>,
+): string {
+  const plain = (s: string) => s.replace(/[~=]/g, ' ').trim()
+  return [
+    'MF1',
+    event.id,
+    plain(event.title),
+    ...slots.map(
+      (s) =>
+        `${plain(s.name)}=${ROLE_CODES[s.role] ?? 'D'}${Math.floor(s.position / GROUP_SIZE) + 1}`,
+    ),
+  ].join('~')
+}
+
 /** A place in a raid roster as the roster builder holds it. */
 export type Pick = {
   position: number

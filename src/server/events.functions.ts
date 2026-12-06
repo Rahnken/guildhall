@@ -1,11 +1,20 @@
 /**
- * The Events page: officers set events up, members answer with one of their
- * characters and the role it would play.
+ * The Events page: officers set events up, some of them raids with a setup
+ * of roles to fill, and members answer with the characters and roles they
+ * could bring, in order of preference.
  */
 import { createServerFn } from '@tanstack/react-start'
 
 import { prisma } from '#/db'
-import { isReply, isRole, isTimeZone } from '#/lib/events'
+import {
+  GUEST_NAME_MAX,
+  MAX_OFFERS,
+  isReply,
+  isRole,
+  isTimeZone,
+  raidSize,
+  readRaidSetup,
+} from '#/lib/events'
 import { listedEvents, listedSince } from './events.server'
 import { requireMember, requireOfficer } from './session.server'
 
@@ -24,15 +33,42 @@ const eventId = (data: unknown) => {
 /** Listed events with everyone's replies, and what the viewer can answer with. */
 export const getEvents = createServerFn({ method: 'GET' }).handler(async () => {
   const viewer = requireMember()
-  const [events, characters] = await Promise.all([
+  const [events, characters, templates] = await Promise.all([
     listedEvents(),
     prisma.character.findMany({
       where: { memberId: viewer.id },
       orderBy: [{ main: 'desc' }, { name: 'asc' }],
     }),
+    viewer.officer ? raidTemplates() : [],
   ])
+  // Officers pick rosters from the whole guild. Members are numbered rather
+  // than named by their Discord id, which the page has no use for.
+  const guild =
+    viewer.officer && events.some((e) => raidSize(e) > 0)
+      ? await prisma.character.findMany({
+          orderBy: [{ name: 'asc' }],
+          select: {
+            id: true,
+            name: true,
+            level: true,
+            classToken: true,
+            memberId: true,
+          },
+        })
+      : []
+  const owners = new Map<string, number>()
+  const owner = (memberId: string | null) => {
+    if (memberId === null) return null
+    if (!owners.has(memberId)) owners.set(memberId, owners.size)
+    return owners.get(memberId) ?? null
+  }
   return {
     officer: viewer.officer,
+    templates,
+    guild: guild.map(({ memberId, ...c }) => ({
+      ...c,
+      owner: owner(memberId),
+    })),
     characters: characters.map((c) => ({
       id: c.id,
       name: c.name,
@@ -41,6 +77,11 @@ export const getEvents = createServerFn({ method: 'GET' }).handler(async () => {
     })),
     events: events.map((event) => {
       const mine = event.signups.find((s) => s.memberId === viewer.id)
+      // A draft roster is the officers' business until they publish it.
+      const published = event.rosterPublishedAt !== null
+      const slots = viewer.officer || published ? event.slots : []
+      const onRoster = new Set(slots.map((s) => s.character?.memberId))
+      const myPlace = slots.find((s) => s.character?.memberId === viewer.id)
       return {
         id: event.id,
         title: event.title,
@@ -49,28 +90,106 @@ export const getEvents = createServerFn({ method: 'GET' }).handler(async () => {
         repeats: event.repeats,
         cancelled: event.cancelled,
         createdBy: event.createdBy,
+        tanks: event.tanks,
+        healers: event.healers,
+        damage: event.damage,
+        minLevel: event.minLevel,
+        weekly: event.previousId !== null,
+        rosterPublished: published,
+        slots: slots.map((slot) => ({
+          position: slot.position,
+          role: slot.role,
+          characterId: slot.characterId,
+          guestName: slot.guestName,
+          name: slot.character?.name ?? slot.guestName,
+          level: slot.character?.level ?? 0,
+          classToken: slot.character?.classToken ?? '',
+          // What the player has said, for marking the unconfirmed.
+          reply:
+            (slot.character?.memberId &&
+              event.signups.find((s) => s.memberId === slot.character?.memberId)
+                ?.reply) ||
+            null,
+        })),
+        myPlace: myPlace
+          ? { position: myPlace.position, role: myPlace.role }
+          : null,
         signups: event.signups.map((s) => ({
           id: s.id,
           member: s.member.name,
-          character: s.character.name,
-          level: s.character.level,
-          classToken: s.character.classToken,
+          owner: viewer.officer ? owner(s.memberId) : null,
+          picked: onRoster.has(s.memberId),
+          repliedAt: s.queuedAt,
           reply: s.reply,
-          role: s.role,
           note: s.note,
+          offers: s.offers.map((o) => ({
+            characterId: o.characterId,
+            character: o.character.name,
+            level: o.character.level,
+            classToken: o.character.classToken,
+            role: o.role,
+          })),
         })),
         mine: mine
           ? {
-              characterId: mine.characterId,
+              id: mine.id,
               reply: mine.reply,
-              role: mine.role,
               note: mine.note,
+              offers: mine.offers.map((o) => ({
+                characterId: o.characterId,
+                role: o.role,
+              })),
             }
           : null,
       }
     }),
   }
 })
+
+const raidTemplates = () =>
+  prisma.raidTemplate.findMany({ orderBy: [{ id: 'asc' }] })
+
+/** The raid setups officers can start an event from. */
+export const getRaidTemplates = createServerFn({ method: 'GET' }).handler(
+  () => {
+    requireOfficer()
+    return raidTemplates()
+  },
+)
+
+/** Adds a raid template, or changes one when given its id. Officers only. */
+export const saveRaidTemplate = createServerFn({ method: 'POST' })
+  .validator((data: unknown) => {
+    const d = record(data)
+    const name = text(d.name, 40)
+    if (!name) throw new Error('The template needs a name.')
+    const setup = readRaidSetup(d)
+    if (typeof setup === 'string') throw new Error(setup)
+    if (raidSize(setup) === 0)
+      throw new Error('A raid needs at least one player.')
+    return { id: d.id == null ? null : Number(d.id), name, ...setup }
+  })
+  .handler(async ({ data }) => {
+    requireOfficer()
+    const { id, ...fields } = data
+    if (id === null) {
+      await prisma.raidTemplate.create({ data: fields })
+      return
+    }
+    const { count } = await prisma.raidTemplate.updateMany({
+      where: { id },
+      data: fields,
+    })
+    if (count === 0) throw new Error('That template is gone.')
+  })
+
+/** Removes a raid template. Events made from it keep their setup. */
+export const deleteRaidTemplate = createServerFn({ method: 'POST' })
+  .validator(eventId)
+  .handler(async ({ data }) => {
+    requireOfficer()
+    await prisma.raidTemplate.deleteMany({ where: { id: data.id } })
+  })
 
 /** Creates an event, or changes one when given its id. Officers only. */
 export const saveEvent = createServerFn({ method: 'POST' })
@@ -86,7 +205,13 @@ export const saveEvent = createServerFn({ method: 'POST' })
     if (Number.isNaN(startsAt.getTime()))
       throw new Error('Pick a date and time.')
     const timeZone = text(d.timeZone, 60)
+    // No setup, or one with nobody in it, makes a plain event.
+    const setup = readRaidSetup(record(d.raid))
+    if (typeof setup === 'string') throw new Error(setup)
     return {
+      ...(raidSize(setup) > 0
+        ? setup
+        : { tanks: 0, healers: 0, damage: 0, minLevel: 0 }),
       id: d.id == null ? null : Number(d.id),
       title,
       description,
@@ -111,6 +236,15 @@ export const saveEvent = createServerFn({ method: 'POST' })
       data: fields,
     })
     if (count === 0) throw new Error('That event is gone.')
+    // A smaller raid, or no raid at all, has no room for the last places.
+    await prisma.rosterSlot.deleteMany({
+      where: { eventId: id, position: { gte: raidSize(fields) } },
+    })
+    if (raidSize(fields) === 0)
+      await prisma.event.updateMany({
+        where: { id },
+        data: { rosterPublishedAt: null },
+      })
     return { id }
   })
 
@@ -137,51 +271,92 @@ export const deleteEvent = createServerFn({ method: 'POST' })
     await prisma.event.deleteMany({ where: { id: data.id } })
   })
 
-/** A member's answer to an event; answering again replaces it. */
+/**
+ * A member's answer to an event; answering again replaces it. Going and
+ * maybe come with what they could bring, first choice first.
+ */
 export const respondToEvent = createServerFn({ method: 'POST' })
   .validator((data: unknown) => {
     const d = record(data)
-    const characterId = Number(d.characterId)
-    if (!Number.isInteger(characterId)) throw new Error('Pick a character.')
     if (!isReply(d.reply)) throw new Error('Going, maybe, or can’t make it?')
-    if (!isRole(d.role)) throw new Error('Pick a role.')
+    const offers = (Array.isArray(d.offers) ? d.offers : []).map((v) => {
+      const { characterId, role } = record(v)
+      if (!Number.isInteger(characterId)) throw new Error('Pick a character.')
+      if (!isRole(role)) throw new Error('Pick a role.')
+      return { characterId: characterId as number, role }
+    })
+    if (d.reply !== 'out') {
+      if (offers.length === 0) throw new Error('Pick a character and a role.')
+      if (offers.length > MAX_OFFERS)
+        throw new Error(`${MAX_OFFERS} options at most.`)
+      const seen = new Set(offers.map((o) => `${o.characterId} ${o.role}`))
+      if (seen.size < offers.length)
+        throw new Error('The same character and role is listed twice.')
+    }
     return {
       ...eventId(data),
-      characterId,
       reply: d.reply,
-      role: d.role,
+      // Not coming needs no character.
+      offers: d.reply === 'out' ? [] : offers,
       note: text(d.note, 200),
     }
   })
   .handler(async ({ data }) => {
     const viewer = requireMember()
-    const [event, character] = await Promise.all([
+    const [event, characters] = await Promise.all([
       prisma.event.findUnique({ where: { id: data.id } }),
-      prisma.character.findUnique({ where: { id: data.characterId } }),
+      prisma.character.findMany({
+        where: { id: { in: data.offers.map((o) => o.characterId) } },
+      }),
     ])
     if (!event) throw new Error('That event is gone.')
     if (event.cancelled) throw new Error('That event has been cancelled.')
     if (event.startsAt < listedSince(new Date()))
       throw new Error('That event is over.')
-    if (character?.memberId !== viewer.id)
-      throw new Error('Answer with a character you have claimed on the roster.')
+    for (const offer of data.offers) {
+      const character = characters.find((c) => c.id === offer.characterId)
+      if (character?.memberId !== viewer.id)
+        throw new Error(
+          'Answer with a character you have claimed on the roster.',
+        )
+      if (character.level < event.minLevel)
+        throw new Error(
+          `${character.name} is level ${character.level}; this needs level ${event.minLevel}.`,
+        )
+    }
 
     await prisma.member.upsert({
       where: { id: viewer.id },
       create: { id: viewer.id, name: viewer.name },
       update: { name: viewer.name },
     })
-    const answer = {
-      characterId: character.id,
-      reply: data.reply,
-      role: data.role,
-      note: data.note,
+    const offers = {
+      create: data.offers.map((offer, position) => ({ ...offer, position })),
     }
+    const answer = { reply: data.reply, note: data.note }
+    const key = { eventId_memberId: { eventId: event.id, memberId: viewer.id } }
+    const before = await prisma.eventSignup.findUnique({ where: key })
     await prisma.eventSignup.upsert({
-      where: { eventId_memberId: { eventId: event.id, memberId: viewer.id } },
-      create: { eventId: event.id, memberId: viewer.id, ...answer },
-      update: answer,
+      where: key,
+      create: { eventId: event.id, memberId: viewer.id, ...answer, offers },
+      update: {
+        ...answer,
+        offers: { deleteMany: {}, ...offers },
+        // A new answer goes to the back of the line: saying "can't make
+        // it" early does not hold a place for a later "going".
+        ...(before?.reply === data.reply ? {} : { queuedAt: new Date() }),
+      },
     })
+    if (data.reply === 'out') await leaveRoster(event.id, viewer.id)
+  })
+
+/**
+ * Takes a member off an event's roster, leaving their place open for an
+ * officer to fill: nobody is moved up from the bench.
+ */
+const leaveRoster = (event: number, memberId: string) =>
+  prisma.rosterSlot.deleteMany({
+    where: { eventId: event, character: { memberId } },
   })
 
 /** Takes the viewer's answer back, as if they had never replied. */
@@ -192,4 +367,113 @@ export const withdrawFromEvent = createServerFn({ method: 'POST' })
     await prisma.eventSignup.deleteMany({
       where: { eventId: data.id, memberId: viewer.id },
     })
+    await leaveRoster(data.id, viewer.id)
+  })
+
+/**
+ * Replaces a raid's roster with the places an officer picked, and can
+ * publish it or take it back to a draft at the same time.
+ */
+export const saveRoster = createServerFn({ method: 'POST' })
+  .validator((data: unknown) => {
+    const d = record(data)
+    const slots = (Array.isArray(d.slots) ? d.slots : []).map((v) => {
+      const { position, role, characterId, guestName } = record(v)
+      if (!Number.isInteger(position) || !isRole(role))
+        throw new Error('That roster cannot be read.')
+      const guest = text(guestName, GUEST_NAME_MAX)
+      if (characterId == null && !guest)
+        throw new Error('A guest needs a name.')
+      if (characterId != null && !Number.isInteger(characterId))
+        throw new Error('That roster cannot be read.')
+      return {
+        position: position as number,
+        role,
+        characterId: characterId == null ? null : (characterId as number),
+        guestName: characterId == null ? guest : '',
+      }
+    })
+    return {
+      ...eventId(data),
+      slots,
+      published: typeof d.published === 'boolean' ? d.published : null,
+    }
+  })
+  .handler(async ({ data }) => {
+    requireOfficer()
+    const event = await prisma.event.findUnique({ where: { id: data.id } })
+    if (!event) throw new Error('That event is gone.')
+    const size = raidSize(event)
+    if (size === 0) throw new Error('That event is not a raid.')
+
+    const positions = new Set(data.slots.map((s) => s.position))
+    if (
+      positions.size < data.slots.length ||
+      data.slots.some((s) => s.position < 0 || s.position >= size)
+    )
+      throw new Error('Two picks are in the same place, or outside the raid.')
+    const ids = data.slots.flatMap((s) => s.characterId ?? [])
+    const characters = await prisma.character.findMany({
+      where: { id: { in: ids } },
+    })
+    if (characters.length < new Set(ids).size)
+      throw new Error(
+        'Someone picked has left the guild. Reload and try again.',
+      )
+    if (new Set(ids).size < ids.length)
+      throw new Error('The same character is picked twice.')
+    const members = characters.flatMap((c) => c.memberId ?? [])
+    if (new Set(members).size < members.length)
+      throw new Error('Two characters of the same player are picked.')
+
+    await prisma.$transaction([
+      prisma.rosterSlot.deleteMany({ where: { eventId: event.id } }),
+      prisma.rosterSlot.createMany({
+        data: data.slots.map((slot) => ({ ...slot, eventId: event.id })),
+      }),
+      ...(data.published === null
+        ? []
+        : [
+            prisma.event.update({
+              where: { id: event.id },
+              data: {
+                rosterPublishedAt: data.published
+                  ? (event.rosterPublishedAt ?? new Date())
+                  : null,
+              },
+            }),
+          ]),
+    ])
+  })
+
+/**
+ * Last week's roster of a weekly raid, for the builder to start from:
+ * everyone on it who is still in the guild and has not said they can't
+ * make it this week, and the guests. Nothing is saved.
+ */
+export const getLastRoster = createServerFn({ method: 'POST' })
+  .validator(eventId)
+  .handler(async ({ data }) => {
+    requireOfficer()
+    const event = await prisma.event.findUnique({
+      where: { id: data.id },
+      include: { signups: { where: { reply: 'out' } } },
+    })
+    if (!event) throw new Error('That event is gone.')
+    if (event.previousId === null)
+      throw new Error('There is no earlier week to copy from.')
+    const out = new Set(event.signups.map((s) => s.memberId))
+    const slots = await prisma.rosterSlot.findMany({
+      where: { eventId: event.previousId, position: { lt: raidSize(event) } },
+      include: { character: true },
+      orderBy: { position: 'asc' },
+    })
+    return slots
+      .filter((s) => !s.character?.memberId || !out.has(s.character.memberId))
+      .map((s) => ({
+        position: s.position,
+        role: s.role,
+        characterId: s.characterId,
+        guestName: s.guestName,
+      }))
   })

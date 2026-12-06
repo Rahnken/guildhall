@@ -3,14 +3,23 @@ import { useState } from 'react'
 
 import { Button, Card, ErrorText, Input, useAction } from '../components/ui'
 import { themeCss } from '../lib/theme'
+import { ROLES, raidSize } from '../lib/events'
+import {
+  deleteRaidTemplate,
+  getRaidTemplates,
+  saveRaidTemplate,
+} from '../server/events.functions'
 import { saveSettings } from '../server/guild.functions'
 
 export const Route = createFileRoute('/settings')({
   beforeLoad: ({ context }) => {
     if (!context.site.viewer?.officer) throw redirect({ to: '/' })
   },
+  loader: () => getRaidTemplates(),
   component: Settings,
 })
+
+type Template = Awaited<ReturnType<typeof getRaidTemplates>>[number]
 
 const label = 'mb-1 block text-sm font-medium text-stone-300'
 const hint = 'mt-1 text-xs text-stone-500'
@@ -51,115 +60,232 @@ function Settings() {
     })
 
   return (
-    <Card title="Public page and colours" className="max-w-2xl">
-      {/* Shows unsaved colour picks straight away; saving makes them stick. */}
-      <style dangerouslySetInnerHTML={{ __html: themeCss(colors) }} />
-      <p className="mb-4 text-sm text-stone-400">
-        Anyone can see these without signing in.
-      </p>
-      <form
-        className="space-y-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void save()
-        }}
-      >
-        <div>
-          <label htmlFor="name" className={label}>
-            Guild name
-          </label>
-          <Input
-            id="name"
-            value={name}
-            maxLength={60}
-            onChange={(e) => edit(setName)(e.target.value)}
-            className="w-full"
-          />
-        </div>
-        <div>
-          <label htmlFor="description" className={label}>
-            Description
-          </label>
-          <textarea
-            id="description"
-            value={description}
-            maxLength={2000}
-            rows={7}
-            onChange={(e) => edit(setDescription)(e.target.value)}
-            className="w-full rounded border border-stone-700 bg-stone-900 px-2 py-1.5 text-sm text-stone-100 focus:border-sky-500 focus:outline-none"
-          />
-          <p className={hint}>Line breaks are kept.</p>
-        </div>
-        <div>
-          <label htmlFor="invite" className={label}>
-            Discord invite link
-          </label>
-          <Input
-            id="invite"
-            value={inviteUrl}
-            placeholder="https://discord.gg/…"
-            onChange={(e) => edit(setInviteUrl)(e.target.value)}
-            className="w-full"
-          />
-          <p className={hint}>
-            “Request to join” goes here. Leave it empty to hide the button.
-          </p>
-        </div>
-        <fieldset>
-          <legend className={label}>Colours, from the guild tabard</legend>
-          <div className="flex flex-wrap gap-x-6 gap-y-3">
-            {TABARD.map(({ key, part, used }) => (
-              <div key={key} className="text-sm">
-                <label className="flex items-center gap-2 text-stone-200">
-                  <input
-                    type="color"
-                    // The picker needs some colour; this is the site's own.
-                    value={colors[key] || DEFAULTS[key]}
-                    onChange={(e) =>
-                      edit(setColors)({ ...colors, [key]: e.target.value })
-                    }
-                    className="size-8 cursor-pointer rounded border border-stone-700 bg-transparent"
-                  />
-                  {part}
-                </label>
-                <p className={hint}>
-                  {used}
-                  {colors[key] && (
-                    <>
-                      {' · '}
-                      <button
-                        type="button"
-                        className="text-sky-300 hover:underline"
-                        onClick={() =>
-                          edit(setColors)({ ...colors, [key]: '' })
-                        }
-                      >
-                        use the site’s own
-                      </button>
-                    </>
-                  )}
-                </p>
-              </div>
-            ))}
+    <div className="space-y-4">
+      <Card title="Public page and colours" className="max-w-2xl">
+        {/* Shows unsaved colour picks straight away; saving makes them stick. */}
+        <style dangerouslySetInnerHTML={{ __html: themeCss(colors) }} />
+        <p className="mb-4 text-sm text-stone-400">
+          Anyone can see these without signing in.
+        </p>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void save()
+          }}
+        >
+          <div>
+            <label htmlFor="name" className={label}>
+              Guild name
+            </label>
+            <Input
+              id="name"
+              value={name}
+              maxLength={60}
+              onChange={(e) => edit(setName)(e.target.value)}
+              className="w-full"
+            />
           </div>
-          <p className={hint}>
-            In game, <code className="text-sky-300">/gh status</code> prints
-            your tabard’s three colours to copy here. Brightness is adjusted so
-            text stays readable; the page shows your picks before you save.
-          </p>
-        </fieldset>
-        <div className="flex items-center gap-3">
-          <Button
-            type="submit"
-            disabled={busy}
-            className="!bg-sky-500 !text-(--on-sky) hover:!bg-sky-400"
-          >
-            {busy ? 'Saving…' : 'Save'}
-          </Button>
-          {saved && <span className="text-sm text-emerald-300">Saved.</span>}
-        </div>
-        <ErrorText error={error} />
-      </form>
+          <div>
+            <label htmlFor="description" className={label}>
+              Description
+            </label>
+            <textarea
+              id="description"
+              value={description}
+              maxLength={2000}
+              rows={7}
+              onChange={(e) => edit(setDescription)(e.target.value)}
+              className="w-full rounded border border-stone-700 bg-stone-900 px-2 py-1.5 text-sm text-stone-100 focus:border-sky-500 focus:outline-none"
+            />
+            <p className={hint}>Line breaks are kept.</p>
+          </div>
+          <div>
+            <label htmlFor="invite" className={label}>
+              Discord invite link
+            </label>
+            <Input
+              id="invite"
+              value={inviteUrl}
+              placeholder="https://discord.gg/…"
+              onChange={(e) => edit(setInviteUrl)(e.target.value)}
+              className="w-full"
+            />
+            <p className={hint}>
+              “Request to join” goes here. Leave it empty to hide the button.
+            </p>
+          </div>
+          <fieldset>
+            <legend className={label}>Colours, from the guild tabard</legend>
+            <div className="flex flex-wrap gap-x-6 gap-y-3">
+              {TABARD.map(({ key, part, used }) => (
+                <div key={key} className="text-sm">
+                  <label className="flex items-center gap-2 text-stone-200">
+                    <input
+                      type="color"
+                      // The picker needs some colour; this is the site's own.
+                      value={colors[key] || DEFAULTS[key]}
+                      onChange={(e) =>
+                        edit(setColors)({ ...colors, [key]: e.target.value })
+                      }
+                      className="size-8 cursor-pointer rounded border border-stone-700 bg-transparent"
+                    />
+                    {part}
+                  </label>
+                  <p className={hint}>
+                    {used}
+                    {colors[key] && (
+                      <>
+                        {' · '}
+                        <button
+                          type="button"
+                          className="text-sky-300 hover:underline"
+                          onClick={() =>
+                            edit(setColors)({ ...colors, [key]: '' })
+                          }
+                        >
+                          use the site’s own
+                        </button>
+                      </>
+                    )}
+                  </p>
+                </div>
+              ))}
+            </div>
+            <p className={hint}>
+              In game, <code className="text-sky-300">/gh status</code> prints
+              your tabard’s three colours to copy here. Brightness is adjusted
+              so text stays readable; the page shows your picks before you save.
+            </p>
+          </fieldset>
+          <div className="flex items-center gap-3">
+            <Button
+              type="submit"
+              disabled={busy}
+              className="!bg-sky-500 !text-(--on-sky) hover:!bg-sky-400"
+            >
+              {busy ? 'Saving…' : 'Save'}
+            </Button>
+            {saved && <span className="text-sm text-emerald-300">Saved.</span>}
+          </div>
+          <ErrorText error={error} />
+        </form>
+      </Card>
+      <RaidTemplates />
+    </div>
+  )
+}
+
+const NUMBERS = [
+  ...ROLES.map((r) => ({ key: r.count, label: r.plural })),
+  { key: 'minLevel', label: 'Minimum level' },
+] as const
+
+function RaidTemplates() {
+  const templates = Route.useLoaderData()
+  return (
+    <Card title="Raid templates" className="max-w-2xl">
+      <p className="mb-4 text-sm text-stone-400">
+        The raid setups offered when adding an event: how many tanks, healers
+        and damage the group needs, and the lowest level that can sign up (0 for
+        any). Changing or deleting one leaves events already added as they are.
+      </p>
+      <div className="space-y-3">
+        {templates.map((t) => (
+          <TemplateRow key={t.id} template={t} />
+        ))}
+        <TemplateRow key={`new-${templates.length}`} />
+      </div>
     </Card>
+  )
+}
+
+/** One template to change, or with none given, the row that adds one. */
+function TemplateRow({ template }: { template?: Template }) {
+  const router = useRouter()
+  const { busy, error, run } = useAction()
+  const [name, setName] = useState(template?.name ?? '')
+  const [numbers, setNumbers] = useState({
+    tanks: String(template?.tanks ?? 0),
+    healers: String(template?.healers ?? 0),
+    damage: String(template?.damage ?? 0),
+    minLevel: String(template?.minLevel ?? 0),
+  })
+  const changed =
+    !template ||
+    name !== template.name ||
+    NUMBERS.some((n) => numbers[n.key] !== String(template[n.key]))
+  const players = raidSize({
+    tanks: Number(numbers.tanks) || 0,
+    healers: Number(numbers.healers) || 0,
+    damage: Number(numbers.damage) || 0,
+  })
+  const act = (fn: () => Promise<unknown>) =>
+    run(async () => {
+      await fn()
+      await router.invalidate()
+    })
+
+  return (
+    <form
+      className="border-t border-stone-800 pt-3"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void act(() =>
+          saveRaidTemplate({
+            data: { id: template?.id ?? null, name, ...numbers },
+          }),
+        )
+      }}
+    >
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="text-xs text-stone-400">
+          {template ? 'Name' : 'New template'}
+          <Input
+            value={name}
+            maxLength={40}
+            required
+            placeholder="25 players"
+            onChange={(e) => setName(e.target.value)}
+            className="mt-1 block w-40"
+          />
+        </label>
+        {NUMBERS.map((n) => (
+          <label key={n.key} className="text-xs text-stone-400">
+            {n.label}
+            <Input
+              type="number"
+              min={0}
+              max={n.key === 'minLevel' ? 100 : 40}
+              value={numbers[n.key]}
+              onChange={(e) =>
+                setNumbers({ ...numbers, [n.key]: e.target.value })
+              }
+              className="mt-1 block w-20"
+            />
+          </label>
+        ))}
+        <span className="pb-2 text-sm text-stone-400">{players} players</span>
+        <Button type="submit" disabled={busy || !changed}>
+          {template ? 'Save' : 'Add'}
+        </Button>
+        {template && (
+          <Button
+            type="button"
+            variant="danger"
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm(`Delete the “${template.name}” template?`))
+                void act(() =>
+                  deleteRaidTemplate({ data: { id: template.id } }),
+                )
+            }}
+          >
+            Delete
+          </Button>
+        )}
+      </div>
+      <ErrorText error={error} />
+    </form>
   )
 }

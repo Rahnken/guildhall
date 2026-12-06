@@ -6,6 +6,7 @@ import {
 } from '@tanstack/react-router'
 import { useState, useSyncExternalStore } from 'react'
 
+import { RosterBuilder, RosterView } from '../components/RaidRoster'
 import {
   Button,
   Card,
@@ -15,7 +16,7 @@ import {
   cx,
   useAction,
 } from '../components/ui'
-import { REPLIES, ROLES } from '../lib/events'
+import { GROUP_SIZE, MAX_OFFERS, REPLIES, ROLES, raidSize } from '../lib/events'
 import { classColor, className } from '../lib/format'
 import {
   cancelEvent,
@@ -38,6 +39,7 @@ type Data = Awaited<ReturnType<typeof getEvents>>
 type GuildEvent = Data['events'][number]
 type Signup = GuildEvent['signups'][number]
 type Character = Data['characters'][number]
+type Template = Data['templates'][number]
 
 const label = 'mb-1 block text-sm font-medium text-stone-300'
 const hint = 'mt-1 text-xs text-stone-500'
@@ -66,6 +68,16 @@ const startText = (date: Date | string, inBrowser: boolean) =>
     ...(inBrowser ? {} : { timeZone: 'UTC' }),
   })
 
+/** When someone gave their answer, short: "Dec 6, 9:35 PM". */
+const repliedText = (date: Date | string, inBrowser: boolean) =>
+  new Date(date).toLocaleString(inBrowser ? undefined : 'en-CA', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    ...(inBrowser ? {} : { timeZone: 'UTC', timeZoneName: 'short' }),
+  })
+
 /** A date as `<input type="datetime-local">` wants it: local, to the minute. */
 const toInputValue = (date: Date | string) => {
   const d = new Date(date)
@@ -75,7 +87,8 @@ const toInputValue = (date: Date | string) => {
 }
 
 function Events() {
-  const { events, characters, officer } = Route.useLoaderData()
+  const { events, characters, officer, templates, guild } =
+    Route.useLoaderData()
   const [adding, setAdding] = useState(false)
 
   return (
@@ -90,11 +103,12 @@ function Events() {
         <p className="text-sm text-stone-400">
           What the guild is doing together. Times are shown in your own time
           zone. Say whether you are coming, on which character and in which
-          role, so the group can be planned.
+          role, so the group can be planned. If you could bring more than one,
+          list them in the order you would prefer.
         </p>
         {adding && (
           <div className="mt-4 border-t border-stone-800 pt-4">
-            <EventForm onDone={() => setAdding(false)} />
+            <EventForm templates={templates} onDone={() => setAdding(false)} />
           </div>
         )}
         {events.length === 0 && !adding && (
@@ -110,17 +124,42 @@ function Events() {
           event={event}
           characters={characters}
           officer={officer}
+          templates={templates}
+          guild={guild}
         />
       ))}
     </div>
   )
 }
 
+const SETUP_FIELDS = [
+  ...ROLES.map((r) => ({ key: r.count, label: r.plural })),
+  { key: 'minLevel', label: 'Minimum level' },
+] as const
+type SetupText = Record<(typeof SETUP_FIELDS)[number]['key'], string>
+
+const setupText = (from?: {
+  tanks: number
+  healers: number
+  damage: number
+  minLevel: number
+}): SetupText => ({
+  tanks: String(from?.tanks ?? 0),
+  healers: String(from?.healers ?? 0),
+  damage: String(from?.damage ?? 0),
+  minLevel: String(from?.minLevel ?? 0),
+})
+
+const setupSummary = (t: { tanks: number; healers: number; damage: number }) =>
+  `${t.tanks} tanks, ${t.healers} healers, ${t.damage} damage`
+
 function EventForm({
   event,
+  templates,
   onDone,
 }: {
   event?: GuildEvent
+  templates: Array<Template>
   onDone: () => void
 }) {
   const router = useRouter()
@@ -131,6 +170,15 @@ function EventForm({
     event ? toInputValue(event.startsAt) : '',
   )
   const [repeats, setRepeats] = useState(event?.repeats ?? false)
+  // 'none' for a plain event, 'own' for numbers typed here, or a template id.
+  const [from, setFrom] = useState(
+    event && raidSize(event) > 0 ? 'own' : 'none',
+  )
+  const [setup, setSetup] = useState(() => setupText(event))
+  const players = SETUP_FIELDS.slice(0, 3).reduce(
+    (sum, f) => sum + (Number(setup[f.key]) || 0),
+    0,
+  )
 
   const save = () =>
     run(async () => {
@@ -144,6 +192,7 @@ function EventForm({
           startsAt: at.toISOString(),
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           repeats,
+          raid: from === 'none' ? null : setup,
         },
       })
       await router.invalidate()
@@ -204,6 +253,64 @@ function EventForm({
         />
       </div>
       <div>
+        <label htmlFor={id('raid')} className={label}>
+          Raid setup
+        </label>
+        <Select
+          id={id('raid')}
+          value={from}
+          onChange={(e) => {
+            const template = templates.find(
+              (t) => String(t.id) === e.target.value,
+            )
+            setFrom(e.target.value)
+            if (template) setSetup(setupText(template))
+          }}
+        >
+          <option value="none">Not a raid</option>
+          {templates.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name} ({setupSummary(t)})
+            </option>
+          ))}
+          <option value="own">
+            {event && raidSize(event) > 0 ? 'This event’s own' : 'Set my own'}
+          </option>
+        </Select>
+        {from !== 'none' && (
+          <div className="mt-2 flex flex-wrap items-end gap-3">
+            {SETUP_FIELDS.map((f) => (
+              <label key={f.key} className="text-xs text-stone-400">
+                {f.label}
+                <Input
+                  type="number"
+                  min={0}
+                  max={f.key === 'minLevel' ? 100 : 40}
+                  value={setup[f.key]}
+                  onChange={(e) => {
+                    setSetup({ ...setup, [f.key]: e.target.value })
+                    setFrom('own')
+                  }}
+                  className="mt-1 block w-20"
+                />
+              </label>
+            ))}
+            <span className="pb-2 text-sm text-stone-400">
+              {players} players
+            </span>
+          </div>
+        )}
+        <p className={hint}>
+          A raid shows how many of each role are still needed. Changing the
+          numbers here changes this event only, not the template. Templates are
+          on the{' '}
+          <Link to="/settings" className="text-sky-300 hover:underline">
+            Settings
+          </Link>{' '}
+          page.
+        </p>
+      </div>
+      <div>
         <label className="flex items-center gap-2 text-sm text-stone-200">
           <input
             type="checkbox"
@@ -214,7 +321,7 @@ function EventForm({
         </label>
         <p className={hint}>
           Next week’s event appears once this one starts, with a fresh list of
-          replies. Untick this to stop it repeating.
+          replies and the same raid setup. Untick this to stop it repeating.
         </p>
       </div>
       <div className="flex items-center gap-2">
@@ -234,12 +341,18 @@ function EventCard({
   event,
   characters,
   officer,
+  templates,
+  guild,
 }: {
   event: GuildEvent
   characters: Array<Character>
   officer: boolean
+  templates: Array<Template>
+  guild: Data['guild']
 }) {
   const router = useRouter()
+  const [picking, setPicking] = useState(false)
+  const raid = raidSize(event) > 0
   const inBrowser = useInBrowser()
   const { busy, error, run } = useAction()
   const [editing, setEditing] = useState(false)
@@ -253,7 +366,11 @@ function EventCard({
   if (editing)
     return (
       <Card title={`Change “${event.title}”`}>
-        <EventForm event={event} onDone={() => setEditing(false)} />
+        <EventForm
+          event={event}
+          templates={templates}
+          onDone={() => setEditing(false)}
+        />
       </Card>
     )
 
@@ -285,6 +402,12 @@ function EventCard({
                 Every week
               </span>
             )}
+            {raidSize(event) > 0 && (
+              <span className={cx(badge, 'bg-amber-500/15 text-amber-300')}>
+                Raid · {raidSize(event)} players
+                {event.minLevel > 0 && ` · level ${event.minLevel}+`}
+              </span>
+            )}
           </h3>
           <p className="mt-0.5 text-sm text-sky-300">
             {startText(event.startsAt, inBrowser)}
@@ -292,6 +415,11 @@ function EventCard({
         </div>
         {officer && (
           <div className="flex shrink-0 flex-wrap gap-2">
+            {raid && !picking && (
+              <Button disabled={busy} onClick={() => setPicking(true)}>
+                {event.slots.length > 0 ? 'Change roster' : 'Pick roster'}
+              </Button>
+            )}
             <Button
               variant="ghost"
               disabled={busy}
@@ -340,46 +468,100 @@ function EventCard({
         </p>
       )}
       <ErrorText error={error} />
-      <Replies signups={event.signups} />
+      {picking ? (
+        <RosterBuilder
+          event={event}
+          guild={guild}
+          onDone={() => setPicking(false)}
+        />
+      ) : event.rosterPublished ? (
+        <Published event={event} />
+      ) : (
+        <>
+          {officer && event.slots.length > 0 && (
+            <p className="mt-3 text-sm text-amber-300">
+              A draft roster with {event.slots.length} picked is saved. Members
+              see it once it is published.
+            </p>
+          )}
+          <Replies event={event} />
+        </>
+      )}
       {!event.cancelled && <Answer event={event} characters={characters} />}
     </Card>
   )
 }
 
-function Who({ signup, withRole }: { signup: Signup; withRole?: boolean }) {
-  const role = ROLES.find((r) => r.key === signup.role)?.label
+const roleLabel = (key: string) => ROLES.find((r) => r.key === key)?.label
+
+/** One reply: the first choice, then any alternates in order. */
+function Who({
+  signup,
+  withRole,
+  maybe,
+}: {
+  signup: Signup
+  withRole?: boolean
+  /** Marks a reply of "maybe" where the list mixes them with "going". */
+  maybe?: boolean
+}) {
+  const [first, ...others] = signup.offers
+  const inBrowser = useInBrowser()
   return (
     <li>
       <span
-        style={{ color: classColor(signup.classToken) }}
-        title={`Level ${signup.level} ${className(signup.classToken)}, played by ${signup.member}`}
+        style={{ color: classColor(first.classToken) }}
+        title={`Level ${first.level} ${className(first.classToken)}, played by ${signup.member}, in line since ${repliedText(signup.repliedAt, inBrowser)}`}
       >
-        {signup.character}
+        {first.character}
       </span>
       <span className="text-stone-500">
         {' '}
-        {signup.level}
-        {withRole && role && ` · ${role}`}
+        {first.level}
+        {withRole && ` · ${roleLabel(first.role)}`}
       </span>
+      {others.map((o) => (
+        <span key={`${o.character} ${o.role}`} className="text-stone-500">
+          {', or '}
+          {/* The same character again only needs its other role named. */}
+          {o.character !== first.character && (
+            <>
+              <span style={{ color: classColor(o.classToken) }}>
+                {o.character}
+              </span>{' '}
+              {o.level}
+              {' as '}
+            </>
+          )}
+          {roleLabel(o.role)?.toLowerCase()}
+        </span>
+      ))}
+      {maybe && <span className="text-amber-300"> (maybe)</span>}
       {signup.note && <span className="text-stone-400"> “{signup.note}”</span>}
     </li>
   )
 }
 
-function Replies({ signups }: { signups: Array<Signup> }) {
-  const going = signups.filter((s) => s.reply === 'going')
-  const maybe = signups.filter((s) => s.reply === 'maybe')
-  const out = signups.filter((s) => s.reply === 'out')
+function Replies({ event }: { event: GuildEvent }) {
+  // A reply whose characters have all left the guild has nothing to show.
+  const offering = event.signups.filter((s) => s.offers.length > 0)
+  const going = offering.filter((s) => s.reply === 'going')
+  const maybe = offering.filter((s) => s.reply === 'maybe')
+  const out = event.signups.filter((s) => s.reply === 'out')
+  const raid = raidSize(event) > 0
 
   return (
     <div className="mt-4 space-y-3 border-t border-stone-800 pt-3 text-sm">
       <div className="grid gap-3 sm:grid-cols-3">
         {ROLES.map((role) => {
-          const inRole = going.filter((s) => s.role === role.key)
+          // Counted in the role of the first choice.
+          const inRole = going.filter((s) => s.offers[0].role === role.key)
+          const needed = event[role.count]
           return (
             <div key={role.key}>
               <h4 className="text-xs font-medium uppercase tracking-wide text-stone-500">
                 {role.plural} · {inRole.length}
+                {raid && ` of ${needed}`}
               </h4>
               {inRole.length === 0 ? (
                 <p className="text-stone-600">Nobody yet</p>
@@ -415,6 +597,56 @@ function Replies({ signups }: { signups: Array<Signup> }) {
   )
 }
 
+/** A published roster, the bench behind it, and who can't come. */
+function Published({ event }: { event: GuildEvent }) {
+  const bench = event.signups.filter(
+    (s) => !s.picked && s.reply !== 'out' && s.offers.length > 0,
+  )
+  const out = event.signups.filter((s) => s.reply === 'out')
+  const mine = event.myPlace
+  const benched = event.mine && bench.some((s) => s.id === event.mine?.id)
+  const subheading =
+    'text-xs font-medium uppercase tracking-wide text-stone-500'
+  return (
+    <div className="mt-4 space-y-3 border-t border-stone-800 pt-3 text-sm">
+      {mine ? (
+        <p className="text-emerald-300">
+          You are in: group {Math.floor(mine.position / GROUP_SIZE) + 1}, as{' '}
+          {roleLabel(mine.role)?.toLowerCase()}.
+        </p>
+      ) : (
+        benched && (
+          <p className="text-amber-300">
+            You are on the bench: not picked for now. The bench is in the order
+            people replied.
+          </p>
+        )
+      )}
+      <h4 className={subheading}>Roster</h4>
+      <RosterView event={event} />
+      <div>
+        <h4 className={subheading}>Bench · {bench.length}</h4>
+        {bench.length === 0 ? (
+          <p className="text-stone-600">Nobody</p>
+        ) : (
+          <ul className="flex flex-wrap gap-x-4">
+            {bench.map((s) => (
+              <Who key={s.id} signup={s} withRole maybe={s.reply === 'maybe'} />
+            ))}
+          </ul>
+        )}
+      </div>
+      {out.length > 0 && (
+        <p className="text-stone-500">
+          Can’t make it: {out.map((s) => s.member).join(', ')}
+        </p>
+      )}
+    </div>
+  )
+}
+
+type Offer = { characterId: number; role: string }
+
 function Answer({
   event,
   characters,
@@ -425,10 +657,12 @@ function Answer({
   const router = useRouter()
   const { busy, error, run } = useAction()
   const mine = event.mine
-  const [characterId, setCharacterId] = useState(
-    mine?.characterId ?? characters.at(0)?.id,
+  const allowed = characters.filter((c) => c.level >= event.minLevel)
+  const [offers, setOffers] = useState<Array<Offer>>(() =>
+    mine && mine.offers.length > 0
+      ? mine.offers
+      : allowed.slice(0, 1).map((c) => ({ characterId: c.id, role: 'damage' })),
   )
-  const [role, setRole] = useState(mine?.role ?? 'damage')
   const [note, setNote] = useState(mine?.note ?? '')
 
   if (characters.length === 0)
@@ -447,32 +681,77 @@ function Answer({
       await fn()
       await router.invalidate()
     })
+  const change = (index: number, to: Partial<Offer>) =>
+    setOffers(offers.map((o, i) => (i === index ? { ...o, ...to } : o)))
 
   return (
     <div className="mt-3 border-t border-stone-800 pt-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <Select
-          aria-label="Character"
-          value={characterId}
-          onChange={(e) => setCharacterId(Number(e.target.value))}
-        >
-          {characters.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name} ({c.level} {className(c.classToken)})
-            </option>
-          ))}
-        </Select>
-        <Select
-          aria-label="Role"
-          value={role}
-          onChange={(e) => setRole(e.target.value)}
-        >
-          {ROLES.map((r) => (
-            <option key={r.key} value={r.key}>
-              {r.label}
-            </option>
-          ))}
-        </Select>
+      <div className="space-y-2">
+        {offers.map((offer, index) => (
+          <div key={index} className="flex flex-wrap items-center gap-2">
+            <span className="w-20 text-xs text-stone-500">
+              {index === 0 ? 'First choice' : 'Or else'}
+            </span>
+            <Select
+              aria-label="Character"
+              value={offer.characterId}
+              onChange={(e) =>
+                change(index, { characterId: Number(e.target.value) })
+              }
+            >
+              {characters.map((c) => (
+                <option
+                  key={c.id}
+                  value={c.id}
+                  disabled={c.level < event.minLevel}
+                >
+                  {c.name} ({c.level} {className(c.classToken)})
+                </option>
+              ))}
+            </Select>
+            <Select
+              aria-label="Role"
+              value={offer.role}
+              onChange={(e) => change(index, { role: e.target.value })}
+            >
+              {ROLES.map((r) => (
+                <option key={r.key} value={r.key}>
+                  {r.label}
+                </option>
+              ))}
+            </Select>
+            {offers.length > 1 && (
+              <Button
+                variant="ghost"
+                aria-label="Remove this option"
+                onClick={() => setOffers(offers.filter((_, i) => i !== index))}
+              >
+                Remove
+              </Button>
+            )}
+          </div>
+        ))}
+      </div>
+      {allowed.length === 0 && (
+        <p className="mt-2 text-sm text-stone-400">
+          None of your characters is level {event.minLevel} yet, so you can only
+          say you can’t make it.
+        </p>
+      )}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {allowed.length > 0 && offers.length < MAX_OFFERS && (
+          <Button
+            variant="ghost"
+            onClick={() =>
+              setOffers([
+                ...offers,
+                { characterId: allowed[0].id, role: 'damage' },
+              ])
+            }
+          >
+            Add another option
+          </Button>
+        )}
         <Input
           aria-label="Note"
           value={note}
@@ -486,17 +765,11 @@ function Answer({
             key={reply.key}
             variant={mine?.reply === reply.key ? 'primary' : 'ghost'}
             aria-pressed={mine?.reply === reply.key}
-            disabled={busy}
+            disabled={busy || (reply.key !== 'out' && offers.length === 0)}
             onClick={() =>
               act(() =>
                 respondToEvent({
-                  data: {
-                    id: event.id,
-                    characterId,
-                    reply: reply.key,
-                    role,
-                    note,
-                  },
+                  data: { id: event.id, reply: reply.key, offers, note },
                 }),
               )
             }
@@ -518,8 +791,10 @@ function Answer({
       </div>
       <p className={hint}>
         {mine
-          ? 'Your reply is highlighted. Change the character, role or note and press a reply again to update it.'
+          ? 'Your reply is highlighted. Change what you would bring or the note and press a reply again to update it.'
           : 'Pick the character and role you would bring, then press a reply.'}
+        {event.minLevel > 0 &&
+          ` Characters below level ${event.minLevel} can’t be picked.`}
       </p>
       <ErrorText error={error} />
     </div>

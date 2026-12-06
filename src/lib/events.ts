@@ -1,9 +1,9 @@
 /** What the Events page, its server functions and `/events` in Discord share. */
 
 export const ROLES = [
-  { key: 'tank', label: 'Tank', plural: 'Tanks' },
-  { key: 'healer', label: 'Healer', plural: 'Healers' },
-  { key: 'damage', label: 'Damage', plural: 'Damage' },
+  { key: 'tank', label: 'Tank', plural: 'Tanks', count: 'tanks' },
+  { key: 'healer', label: 'Healer', plural: 'Healers', count: 'healers' },
+  { key: 'damage', label: 'Damage', plural: 'Damage', count: 'damage' },
 ] as const
 
 export const REPLIES = [
@@ -18,6 +18,86 @@ export type Reply = (typeof REPLIES)[number]['key']
 export const isRole = (v: unknown): v is Role => ROLES.some((r) => r.key === v)
 export const isReply = (v: unknown): v is Reply =>
   REPLIES.some((r) => r.key === v)
+
+/** How many of each role a raid needs; a role's `count` names its field. */
+export type RaidSetup = { tanks: number; healers: number; damage: number }
+
+/** The most players one raid can hold. */
+export const MAX_RAID_SIZE = 40
+/** How many character-and-role offers one reply can carry. */
+export const MAX_OFFERS = 5
+
+export const raidSize = (setup: RaidSetup): number =>
+  setup.tanks + setup.healers + setup.damage
+
+/**
+ * Reads a raid setup someone typed: whole numbers, none negative, and no
+ * more players than a raid holds. Returns what is wrong with it otherwise.
+ */
+export function readRaidSetup(v: {
+  tanks?: unknown
+  healers?: unknown
+  damage?: unknown
+  minLevel?: unknown
+}): (RaidSetup & { minLevel: number }) | string {
+  const count = (n: unknown) => {
+    const value = Number(n ?? 0)
+    return Number.isInteger(value) && value >= 0 ? value : null
+  }
+  const tanks = count(v.tanks)
+  const healers = count(v.healers)
+  const damage = count(v.damage)
+  const minLevel = count(v.minLevel)
+  if (tanks === null || healers === null || damage === null)
+    return 'Tanks, healers and damage must be whole numbers.'
+  if (minLevel === null || minLevel > 100)
+    return 'The minimum level must be a whole number.'
+  if (tanks + healers + damage > MAX_RAID_SIZE)
+    return `A raid holds ${MAX_RAID_SIZE} players at most.`
+  return { tanks, healers, damage, minLevel }
+}
+
+/** Players in one group of a raid. */
+export const GROUP_SIZE = 5
+/** The longest name a guest from outside the guild can be given. */
+export const GUEST_NAME_MAX = 24
+
+/** A place in a raid roster as the roster builder holds it. */
+export type Pick = {
+  position: number
+  role: Role
+  /** A guild character, or null for a guest named in `guestName`. */
+  characterId: number | null
+  guestName: string
+}
+
+/**
+ * A first pass at a roster: everyone who said they are going, in the order
+ * they replied, in the role of their first choice, while that role still
+ * has room. `placed` says whether a reply's member is on the roster already.
+ */
+export function autoFill<T extends { reply: string }>(
+  setup: RaidSetup,
+  picks: Array<Pick>,
+  signups: Array<T>,
+  first: (signup: T) => { characterId: number; role: Role } | undefined,
+  placed: (signup: T, picks: Array<Pick>) => boolean,
+): Array<Pick> {
+  const filled = [...picks]
+  for (const signup of signups) {
+    const offer = first(signup)
+    if (signup.reply !== 'going' || !offer || placed(signup, filled)) continue
+    const role = ROLES.find((r) => r.key === offer.role)
+    if (!role) continue
+    const inRole = filled.filter((p) => p.role === offer.role).length
+    if (inRole >= setup[role.count]) continue
+    let position = 0
+    while (filled.some((p) => p.position === position)) position++
+    if (position >= raidSize(setup)) break
+    filled.push({ position, guestName: '', ...offer })
+  }
+  return filled
+}
 
 /** An event stays listed, and open to replies, this long after it starts. */
 export const LISTED_HOURS_AFTER_START = 3

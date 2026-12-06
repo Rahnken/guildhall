@@ -1,6 +1,6 @@
 /** Answers Discord slash commands; src/lib/commands.ts defines them. */
 import { prisma } from '#/db'
-import { ROLES } from '#/lib/events'
+import { ROLES, raidSize } from '#/lib/events'
 import {
   ONLINE_FRESH_MINUTES,
   className,
@@ -152,9 +152,16 @@ async function events(): Promise<string> {
     if (event.cancelled) return `~~**${event.title}**~~ cancelled, was ${time}`
     const going = event.signups.filter((s) => s.reply === 'going')
     const maybe = event.signups.filter((s) => s.reply === 'maybe').length
+    const raid = raidSize(event) > 0
     const roles = ROLES.map((role) => {
-      const count = going.filter((s) => s.role === role.key).length
-      return `${count} ${(count === 1 ? role.label : role.plural).toLowerCase()}`
+      // A reply counts in the role of its first offer.
+      const count = going.filter(
+        (s) => s.offers.at(0)?.role === role.key,
+      ).length
+      const name = (
+        count === 1 && !raid ? role.label : role.plural
+      ).toLowerCase()
+      return raid ? `${count}/${event[role.count]} ${name}` : `${count} ${name}`
     }).join(', ')
     return (
       `**${event.title}**${event.repeats ? ' (weekly)' : ''}: ${time}\n` +

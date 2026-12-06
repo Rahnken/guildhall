@@ -40,7 +40,8 @@ model Character {
   /// The one character its member is known by; their others are alts.
   main            Boolean  @default(false)
   professions     Profession[]
-  signups         EventSignup[]
+  offers          EventOffer[]
+  slots           RosterSlot[]
 
   @@index([memberId])
 }
@@ -123,29 +124,89 @@ model Event {
   cancelled   Boolean  @default(false)
   createdBy   String   @default("")
   createdAt   DateTime @default(now())
+  /// The raid setup: how many of each role the group needs. All three are 0
+  /// for an event that is not a raid. Copied from a RaidTemplate when the
+  /// event is made, and its own from then on.
+  tanks       Int      @default(0)
+  healers     Int      @default(0)
+  damage      Int      @default(0)
+  /// The lowest level a character can be offered at; 0 for any.
+  minLevel    Int      @default(0)
+  /// When officers showed the picked roster to members; null while it is
+  /// still a draft only officers see.
+  rosterPublishedAt DateTime?
+  /// For a weekly event, last week's occurrence, to copy its roster from.
+  previousId  Int?
   signups     EventSignup[]
+  slots       RosterSlot[]
 
   @@index([startsAt])
 }
 
-/// A member's answer to one event: which character, in which role.
+/// A raid setup officers pick when adding an event. The group's size is the
+/// three role counts added up.
+model RaidTemplate {
+  id       Int    @id @default(autoincrement())
+  name     String
+  tanks    Int
+  healers  Int
+  damage   Int
+  minLevel Int    @default(0)
+}
+
+/// A member's answer to one event. What they would bring is in its offers.
 model EventSignup {
-  id          Int       @id @default(autoincrement())
-  eventId     Int
-  event       Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  memberId    String
-  member      Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  /// Gone with the character if it leaves the guild.
-  characterId Int
-  character   Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  id        Int          @id @default(autoincrement())
+  eventId   Int
+  event     Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  memberId  String
+  member    Member       @relation(fields: [memberId], references: [id], onDelete: Cascade)
   /// going, maybe or out.
-  reply       String
-  /// tank, healer or damage.
-  role        String
-  note        String    @default("")
-  updatedAt   DateTime  @updatedAt
+  reply     String
+  note      String       @default("")
+  /// When the member gave their current answer (going, maybe or out).
+  /// Replies are in this order, first come first served; changing only the
+  /// characters or the note keeps the place in line.
+  queuedAt  DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  offers    EventOffer[]
 
   @@unique([eventId, memberId])
+}
+
+/// One character in one role that a member would bring, in their order of
+/// preference: position 0 is the first choice, the rest are alternates.
+model EventOffer {
+  id          Int         @id @default(autoincrement())
+  signupId    Int
+  signup      EventSignup @relation(fields: [signupId], references: [id], onDelete: Cascade)
+  position    Int
+  /// Gone with the character if it leaves the guild.
+  characterId Int
+  character   Character   @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  /// tank, healer or damage.
+  role        String
+
+  @@index([signupId])
+  @@index([characterId])
+}
+
+/// One place in a raid's picked roster. Places are numbered from 0 and sit
+/// in groups of five: 0 to 4 are group 1, 5 to 9 group 2, and so on. Holds
+/// a guild character, or a guest from outside the guild by name.
+model RosterSlot {
+  id          Int        @id @default(autoincrement())
+  eventId     Int
+  event       Event      @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  position    Int
+  /// Null for a guest. The place opens up if the character leaves the guild.
+  characterId Int?
+  character   Character? @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  guestName   String     @default("")
+  /// tank, healer or damage.
+  role        String
+
+  @@unique([eventId, position])
   @@index([characterId])
 }
 

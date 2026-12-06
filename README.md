@@ -20,25 +20,25 @@ Only one person with the addon is needed. Everyone else just uses the site or Di
 
 ## What is in it
 
-| Page or command      | Who             | What it does                                                                          |
-| -------------------- | --------------- | ------------------------------------------------------------------------------------- |
-| `/`                  | Anyone          | Public page: guild name, tagline, "Request to join" (your Discord invite) and sign in |
-| `/` (signed in)      | Members         | Member count, classes, highest levels                                                 |
-| `/roster`            | Members         | Every character: level, class, rank, zone, last seen, public note. Search and sort    |
-| `/roster`            | Members         | Say which characters are yours and which is your main; the rest show as its alts      |
-| `/crafting`          | Members         | Browse every recipe by profession: materials, what the bank has, who can make it      |
-| `/crafting`          | Members         | Upload your own addon file so the site knows your professions and recipes             |
-| `/requests`          | Members         | Ask for something to be made; crafters take requests and mark them done               |
-| `/bank`              | Members         | Guild bank by tab, with search, and the bank's gold                                   |
-| `/events`            | Members         | What is planned and when; reply going, maybe or can't, with a character and a role    |
-| `/events`            | Officers        | Add, change, cancel and delete events, including weekly ones                          |
-| `/sync`              | Officers        | Upload the addon's saved file from the browser; recent upload history                 |
-| `/settings`          | Officers        | Edit the guild name, description and Discord invite shown on the public page          |
-| `/roster` in Discord | Server members  | Roster summary                                                                        |
-| `/who <name>`        | Server members  | Look up a character                                                                   |
-| `/bank [item]`       | Server members  | Search the bank, or list its tabs                                                     |
-| `/events` in Discord | Server members  | What is planned, when, and how many are coming in each role                           |
-| Channel posts        | Updates channel | Who joined, who left, and who passed a multiple of 10 levels, after each upload       |
+| Page or command      | Who             | What it does                                                                                             |
+| -------------------- | --------------- | -------------------------------------------------------------------------------------------------------- |
+| `/`                  | Anyone          | Public page: guild name, tagline, "Request to join" (your Discord invite) and sign in                    |
+| `/` (signed in)      | Members         | Member count, classes, highest levels                                                                    |
+| `/roster`            | Members         | Every character: level, class, rank, zone, last seen, public note. Search and sort                       |
+| `/roster`            | Members         | Say which characters are yours and which is your main; the rest show as its alts                         |
+| `/crafting`          | Members         | Browse every recipe by profession: materials, what the bank has, who can make it                         |
+| `/crafting`          | Members         | Upload your own addon file so the site knows your professions and recipes                                |
+| `/requests`          | Members         | Ask for something to be made; crafters take requests and mark them done                                  |
+| `/bank`              | Members         | Guild bank by tab, with search, and the bank's gold                                                      |
+| `/events`            | Members         | What is planned and when; reply going, maybe or can't, with the characters and roles you could bring     |
+| `/events`            | Officers        | Add, change, cancel and delete events, including weekly ones and raids; pick and publish a raid's roster |
+| `/sync`              | Officers        | Upload the addon's saved file from the browser; recent upload history                                    |
+| `/settings`          | Officers        | Edit the guild name, description and Discord invite shown on the public page, and the raid templates     |
+| `/roster` in Discord | Server members  | Roster summary                                                                                           |
+| `/who <name>`        | Server members  | Look up a character                                                                                      |
+| `/bank [item]`       | Server members  | Search the bank, or list its tabs                                                                        |
+| `/events` in Discord | Server members  | What is planned, when, and how many are coming in each role                                              |
+| Channel posts        | Updates channel | Who joined, who left, and who passed a multiple of 10 levels, after each upload                          |
 
 Slash command replies are only visible to the person who asked. Change `EPHEMERAL` in `src/routes/api/discord/interactions.ts` to make them public.
 
@@ -77,11 +77,19 @@ Like claims, this runs on trust, and each step is posted to the updates channel.
 
 ## Events
 
-Officers add events on the Events page: a name, a start time, details, and whether it repeats every week. Members reply going, maybe or can't make it, with one of their claimed characters and the role it would play (tank, healer or damage), so each event shows who is coming in each role. A member has one reply per event and can change or remove it. An event stays listed, and open to replies, until three hours after it starts.
+Officers add events on the Events page: a name, a start time, details, and whether it repeats every week. Members reply going, maybe or can't make it, with one of their claimed characters and the role it would play (tank, healer or damage), so each event shows who is coming in each role. A reply can list up to five of these in order of preference ("healer on my priest, or else damage on my mage"); it is counted under the first. A member has one reply per event and can change or remove it. An event stays listed, and open to replies, until three hours after it starts.
 
 Times are stored in UTC and shown in each visitor's own time zone; `/events` in Discord does the same. Nothing about events is posted to the updates channel.
 
-**Weekly events.** A weekly event is one row at a time. Once it starts, a copy a week later is made and becomes the repeating one, with no replies yet, so members can only reply to the next occurrence. Changing the upcoming one changes those after it; "Cancel this week" skips one week; unticking "Repeats every week", or deleting it, ends the series. The copy keeps the same hour on the clock of the officer who set the time, including across a clock change. There is no scheduler: the copy is made the next time anyone opens the page or runs `/events`.
+**Raids.** An event can have a raid setup: how many tanks, healers and damage the group needs, and a minimum level. The event then shows each role as "2 of 5", and characters below the minimum level cannot be offered. The setup is copied from a raid template when the event is added and can be changed for that event alone; templates are edited on the Settings page, and changing or deleting one leaves existing events as they are. The site starts with templates for 5, 10, 20 and 40 players. A group's size is its three role counts added up, 40 at most.
+
+**Picking a raid's roster.** Replying to a raid means "I'm available"; an officer then picks who is in. "Pick roster" on a raid opens the builder: the raid's places in groups of five, and below them everyone who replied, with a button for each character and role they offered. Pressing one puts that player in the first open place; selecting a place first puts them there, and selecting two places swaps them. "Auto-fill" makes a first pass from everyone going, in the order they replied, in their first choice of role, while that role has room. Officers can also pick someone who said maybe (marked "maybe"), a guild character who has not replied (marked "no reply"), or a guest from outside the guild by name. One player gets one place.
+
+The roster is a draft only officers see until it is published. Members then see the groups, whether they are in, and the bench: everyone available who was not picked, in the order they replied. Anyone replying after that joins the bench. A picked player who changes to "can't make it", or removes their reply, comes off the roster at once and leaves the place open; nobody is moved up from the bench automatically. A weekly raid starts each week with no roster, and "Copy last week's roster" fills the builder from the week before, leaving out anyone who has left the guild or said they can't make it.
+
+**First come, first served.** Replies are kept in the order they were given, and that order decides who Auto-fill takes and how the bench is listed. Changing the characters, roles or note of a reply keeps its place in line. Changing the answer itself (say from "can't make it" to "going"), or removing the reply and replying again, goes to the back. Hovering a name shows when its place in line dates from, and the roster builder shows it beside each player.
+
+**Weekly events.** A weekly event is one row at a time. Once it starts, a copy a week later is made and becomes the repeating one, with no replies yet and the same raid setup, so members can only reply to the next occurrence. Changing the upcoming one changes those after it; "Cancel this week" skips one week; unticking "Repeats every week", or deleting it, ends the series. The copy keeps the same hour on the clock of the officer who set the time, including across a clock change. There is no scheduler: the copy is made the next time anyone opens the page or runs `/events`.
 
 After deploying this, run `npm run discord:register` so Discord knows about `/events`.
 
@@ -194,7 +202,7 @@ The deploy needs one repository secret, `FLY_API_TOKEN`: a deploy token for the 
 - `src/server/guild.functions.ts`: what the pages read and change, including character claims.
 - `src/lib/crafting.ts` and `src/server/crafting.server.ts`: the shape of a professions upload, matching it to the recipe list, and storing it.
 - `src/server/requests.functions.ts`: crafting requests and their channel posts.
-- `src/lib/events.ts`, `src/server/events.server.ts` and `src/server/events.functions.ts`: roles and replies, the weekly repeat, and what the Events page reads and changes.
+- `src/lib/events.ts`, `src/server/events.server.ts` and `src/server/events.functions.ts`: roles and replies, raid setups, the weekly repeat, and what the Events page reads and changes. `src/components/RaidRoster.tsx` is the roster builder and the published roster.
 - `src/server/session.server.ts`: the signed sign-in cookie. There is no session table.
 - `src/routes`: file-based routes. `src/routeTree.gen.ts` is generated: don't edit it.
 

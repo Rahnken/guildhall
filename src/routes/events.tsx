@@ -68,6 +68,16 @@ const startText = (date: Date | string, inBrowser: boolean) =>
     ...(inBrowser ? {} : { timeZone: 'UTC' }),
   })
 
+/** When someone gave their answer, short: "Dec 6, 9:35 PM". */
+const repliedText = (date: Date | string, inBrowser: boolean) =>
+  new Date(date).toLocaleString(inBrowser ? undefined : 'en-CA', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    ...(inBrowser ? {} : { timeZone: 'UTC', timeZoneName: 'short' }),
+  })
+
 /** A date as `<input type="datetime-local">` wants it: local, to the minute. */
 const toInputValue = (date: Date | string) => {
   const d = new Date(date)
@@ -496,11 +506,12 @@ function Who({
   maybe?: boolean
 }) {
   const [first, ...others] = signup.offers
+  const inBrowser = useInBrowser()
   return (
     <li>
       <span
         style={{ color: classColor(first.classToken) }}
-        title={`Level ${first.level} ${className(first.classToken)}, played by ${signup.member}`}
+        title={`Level ${first.level} ${className(first.classToken)}, played by ${signup.member}, in line since ${repliedText(signup.repliedAt, inBrowser)}`}
       >
         {first.character}
       </span>
@@ -606,8 +617,8 @@ function Published({ event }: { event: GuildEvent }) {
       ) : (
         benched && (
           <p className="text-amber-300">
-            You are on the bench: not picked for now, and first in line if a
-            place opens.
+            You are on the bench: not picked for now. The bench is in the order
+            people replied.
           </p>
         )
       )}

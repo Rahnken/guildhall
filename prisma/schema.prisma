@@ -164,6 +164,10 @@ model EventSignup {
   /// going, maybe or out.
   reply     String
   note      String       @default("")
+  /// When the member gave their current answer (going, maybe or out).
+  /// Replies are in this order, first come first served; changing only the
+  /// characters or the note keeps the place in line.
+  queuedAt  DateTime     @default(now())
   updatedAt DateTime     @updatedAt
   offers    EventOffer[]
 

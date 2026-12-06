@@ -63,7 +63,8 @@ export async function listedEvents(now = new Date()) {
             orderBy: { position: 'asc' },
           },
         },
-        orderBy: { id: 'asc' },
+        // First come, first served.
+        orderBy: [{ queuedAt: 'asc' }, { id: 'asc' }],
       },
       slots: { include: { character: true }, orderBy: { position: 'asc' } },
     },

@@ -119,6 +119,7 @@ export const getEvents = createServerFn({ method: 'GET' }).handler(async () => {
           member: s.member.name,
           owner: viewer.officer ? owner(s.memberId) : null,
           picked: onRoster.has(s.memberId),
+          repliedAt: s.queuedAt,
           reply: s.reply,
           note: s.note,
           offers: s.offers.map((o) => ({
@@ -333,10 +334,18 @@ export const respondToEvent = createServerFn({ method: 'POST' })
       create: data.offers.map((offer, position) => ({ ...offer, position })),
     }
     const answer = { reply: data.reply, note: data.note }
+    const key = { eventId_memberId: { eventId: event.id, memberId: viewer.id } }
+    const before = await prisma.eventSignup.findUnique({ where: key })
     await prisma.eventSignup.upsert({
-      where: { eventId_memberId: { eventId: event.id, memberId: viewer.id } },
+      where: key,
       create: { eventId: event.id, memberId: viewer.id, ...answer, offers },
-      update: { ...answer, offers: { deleteMany: {}, ...offers } },
+      update: {
+        ...answer,
+        offers: { deleteMany: {}, ...offers },
+        // A new answer goes to the back of the line: saying "can't make
+        // it" early does not hold a place for a later "going".
+        ...(before?.reply === data.reply ? {} : { queuedAt: new Date() }),
+      },
     })
     if (data.reply === 'out') await leaveRoster(event.id, viewer.id)
   })

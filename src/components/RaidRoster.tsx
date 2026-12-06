@@ -292,6 +292,15 @@ export function RosterBuilder({
           {o.level} · {roleLabel(o.role)}
         </Button>
       ))}
+      <span className="text-xs text-stone-500">
+        since{' '}
+        {new Date(signup.repliedAt).toLocaleString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+        })}
+      </span>
       {signup.note && <span className="text-stone-400">“{signup.note}”</span>}
     </li>
   )

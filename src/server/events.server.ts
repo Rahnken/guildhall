@@ -3,7 +3,7 @@
  *
  * A weekly event is one row at a time. Once it has started, a copy a week
  * later is made and takes over the `repeats` flag, so replies belong to one
- * week only, editing the next occurrence changes the ones after it, and
+ * week only (and so does the picked roster), the raid setup carries on, editing the next occurrence changes the ones after it, and
  * unticking "repeats" ends the series. There is no scheduler: the copy is
  * made the next time anyone looks.
  */
@@ -33,6 +33,11 @@ async function rollOver(now: Date): Promise<void> {
           timeZone: event.timeZone,
           repeats: true,
           createdBy: event.createdBy,
+          tanks: event.tanks,
+          healers: event.healers,
+          damage: event.damage,
+          minLevel: event.minLevel,
+          previousId: event.id,
         },
       })
     })
@@ -51,9 +56,16 @@ export async function listedEvents(now = new Date()) {
     orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
     include: {
       signups: {
-        include: { character: true, member: true },
+        include: {
+          member: true,
+          offers: {
+            include: { character: true },
+            orderBy: { position: 'asc' },
+          },
+        },
         orderBy: { id: 'asc' },
       },
+      slots: { include: { character: true }, orderBy: { position: 'asc' } },
     },
   })
 }

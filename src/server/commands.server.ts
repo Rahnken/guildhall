@@ -1,5 +1,6 @@
 /** Answers Discord slash commands; src/lib/commands.ts defines them. */
 import { prisma } from '#/db'
+import { ADDON_VERSION } from '#/lib/addonVersion'
 import { ROLES, raidSize } from '#/lib/events'
 import {
   ONLINE_FRESH_MINUTES,
@@ -8,6 +9,7 @@ import {
   lastSeen,
   minutesSince,
 } from '#/lib/format'
+import { ADDON_FOLDER } from '#/lib/wow/addon'
 import { config } from './config.server'
 import { listedEvents } from './events.server'
 
@@ -36,9 +38,22 @@ export async function runCommand(interaction: Interaction): Promise<string> {
       return bank(option('item'))
     case 'events':
       return events()
+    case 'addon':
+      return addon()
     default:
       return 'I don’t know that command.'
   }
+}
+
+function addon(): string {
+  return [
+    `**The guild’s addon** (version ${ADDON_VERSION}): ${config.publicUrl}/addon`,
+    'It reads your professions and recipes in game, so the site knows who can make what.',
+    '1. Download it from that page and unzip it.',
+    `2. Move the \`${ADDON_FOLDER}\` folder into \`World of Warcraft/_forever_/Interface/AddOns\`.`,
+    '3. Restart the game, open each profession window, and press “Save professions”.',
+    `4. Upload the saved file at ${config.publicUrl}/crafting`,
+  ].join('\n')
 }
 
 async function roster(): Promise<string> {

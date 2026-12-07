@@ -1,10 +1,12 @@
 import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 
+import { AddonNotice } from '../components/AddonNotice'
 import { Card, ErrorText, Table, useAction } from '../components/ui'
 import { craftingFromSavedVariables } from '../lib/crafting'
 import { when } from '../lib/format'
 import { describe, snapshotsFromSavedVariables } from '../lib/snapshot'
+import { savedAddonVersion } from '../lib/wow/addon'
 import { uploadCrafting } from '../server/crafting.functions'
 import { getSyncLog, uploadSnapshot } from '../server/guild.functions'
 
@@ -21,6 +23,7 @@ function Sync() {
   const router = useRouter()
   const { busy, error, run, setError } = useAction()
   const [results, setResults] = useState<Array<string>>([])
+  const [addon, setAddon] = useState<string | null>(null)
 
   // The file is read in the browser. Everything the addon saved is sent:
   // the guild's data, then the professions of the characters played on this
@@ -30,6 +33,7 @@ function Sync() {
     run(async () => {
       setResults([])
       const text = await file.text()
+      setAddon(savedAddonVersion(text))
       const snapshots = snapshotsFromSavedVariables(text)
       const crafting = craftingFromSavedVariables(text)
       if (snapshots.length === 0 && crafting.characters.length === 0) {
@@ -98,6 +102,7 @@ function Sync() {
             {line}
           </p>
         ))}
+        <AddonNotice saved={addon} />
         <ErrorText error={error} />
       </Card>
       <Card title="Recent uploads">

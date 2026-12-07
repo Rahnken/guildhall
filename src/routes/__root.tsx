@@ -68,6 +68,9 @@ function RootComponent() {
               <Link to="/events" className={link} activeProps={activeLink}>
                 Events
               </Link>
+              <Link to="/addon" className={link} activeProps={activeLink}>
+                Addon
+              </Link>
               {viewer.officer && (
                 <>
                   <Link to="/sync" className={link} activeProps={activeLink}>

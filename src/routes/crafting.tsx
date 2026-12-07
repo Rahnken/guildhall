@@ -16,7 +16,9 @@ import {
   cx,
   useAction,
 } from '../components/ui'
+import { AddonNotice } from '../components/AddonNotice'
 import { craftingFromSavedVariables } from '../lib/crafting'
+import { savedAddonVersion } from '../lib/wow/addon'
 import { classColor, when } from '../lib/format'
 import {
   getCrafters,
@@ -792,12 +794,15 @@ function Mine({ mine }: { mine: Awaited<ReturnType<typeof getMyRecipes>> }) {
   const officer = Route.useRouteContext().site.viewer?.officer === true
   const { busy, error, run, setError } = useAction()
   const [lines, setLines] = useState<Array<string>>([])
+  const [addon, setAddon] = useState<string | null>(null)
 
   // The file is read in the browser; only the professions in it are sent.
   const upload = (file: File) =>
     run(async () => {
       setLines([])
-      const crafting = craftingFromSavedVariables(await file.text())
+      const text = await file.text()
+      setAddon(savedAddonVersion(text))
+      const crafting = craftingFromSavedVariables(text)
       if (crafting.characters.length === 0) {
         setError(
           'No professions in that file. Log in with the addon on, open each profession, then /reload.',
@@ -849,21 +854,14 @@ function Mine({ mine }: { mine: Awaited<ReturnType<typeof getMyRecipes>> }) {
       </p>
       <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm text-stone-300">
         <li>
-          <a
-            href="/MankriksFluffers.zip"
-            download
+          <Link
+            to="/addon"
             className="font-medium text-sky-300 hover:underline"
           >
-            Download the addon
-          </a>{' '}
-          and unzip it into{' '}
-          <code className="text-sky-300">
-            World of Warcraft/_forever_/Interface/AddOns
-          </code>
-          , so that folder has a{' '}
-          <code className="text-sky-300">MankriksFluffers</code> folder in it.
-          Then restart the game. You only do this once, and again when an
-          officer says there is a new version.
+            Get the addon
+          </Link>
+          : the Addon page has the download and how to install it. You only do
+          this once, and again when the site says there is a new version.
         </li>
         <li>
           In game, with the addon on, open each profession window once on each
@@ -915,6 +913,7 @@ function Mine({ mine }: { mine: Awaited<ReturnType<typeof getMyRecipes>> }) {
           {line}
         </p>
       ))}
+      <AddonNotice saved={addon} />
       <ErrorText error={error} />
     </Card>
   )

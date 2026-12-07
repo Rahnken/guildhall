@@ -74,6 +74,7 @@ function GetCraftDisplaySkillLine() if craftLine then return craftLine, 30, 75 e
 function GetNumCrafts() return 1 end
 function GetCraftInfo(i) return "Runed Copper Rod", "", "optimal" end
 SlashCmdList = {}
+C_AddOns = { GetAddOnMetadata = function(name, field) if name == "MankriksFluffers" and field == "Version" then return "9.9.9" end end }
 -- Tabard: black background, white border, a red emblem.
 function GetGuildLogoInfo() return 0, 0, 0, 1, 1, 1, 0.8, 0.1, 0.1, "emblem" end
 -- What RecipeIds.lua would have loaded; the client knows two of the three.
@@ -105,6 +106,7 @@ fire("PLAYER_ENTERING_WORLD")
 fire("GUILD_ROSTER_UPDATE")           -- sees 2 of 5: switches offline on, asks again
 local g = MankriksFluffersDB.guilds["Test Guild - Testrealm"]
 assert(g.roster == nil, "must not save a partial roster")
+assert(MankriksFluffersDB.addonVersion == "9.9.9", "the addon writes down its own version")
 assert(showOffline == true, "should have shown offline members")
 fire("GUILD_ROSTER_UPDATE")           -- full list now
 assert(#g.roster == 5, "full roster saved")

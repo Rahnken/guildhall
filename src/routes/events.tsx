@@ -6,7 +6,11 @@ import {
 } from '@tanstack/react-router'
 import { useState, useSyncExternalStore } from 'react'
 
-import { RosterBuilder, RosterView } from '../components/RaidRoster'
+import {
+  CopyRosterString,
+  RosterBuilder,
+  RosterView,
+} from '../components/RaidRoster'
 import {
   Button,
   Card,
@@ -420,6 +424,7 @@ function EventCard({
                 {event.slots.length > 0 ? 'Change roster' : 'Pick roster'}
               </Button>
             )}
+            {raid && !picking && <CopyRosterString event={event} />}
             <Button
               variant="ghost"
               disabled={busy}

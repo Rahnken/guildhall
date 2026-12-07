@@ -104,6 +104,54 @@ export function isFromDiscord(
   }
 }
 
+/**
+ * Calls Discord as the bot. Returns the reply, or null when there is no bot
+ * token, Discord refuses, or it cannot be reached: a raid post that fails
+ * must never fail the reply or the roster change that caused it.
+ */
+export async function asBot<T = unknown>(
+  method: 'POST' | 'PATCH' | 'DELETE',
+  path: string,
+  body?: unknown,
+): Promise<T | null> {
+  return (await botCall<T>(method, path, body)).data
+}
+
+/** The same, with Discord's status: 0 when it was not reached or not tried. */
+export async function botCall<T = unknown>(
+  method: 'POST' | 'PATCH' | 'DELETE',
+  path: string,
+  body?: unknown,
+): Promise<{ status: number; data: T | null }> {
+  const token = config.discord.botToken
+  if (!token) return { status: 0, data: null }
+  try {
+    const response = await fetch(`${config.discord.apiUrl}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bot ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    if (!response.ok) {
+      console.error(
+        `Discord ${method} ${path} failed: ${response.status}`,
+        await response.text().catch(() => ''),
+      )
+      return { status: response.status, data: null }
+    }
+    return {
+      status: response.status,
+      data:
+        response.status === 204 ? ({} as T) : ((await response.json()) as T),
+    }
+  } catch (error) {
+    console.error(`Discord ${method} ${path} failed`, error)
+    return { status: 0, data: null }
+  }
+}
+
 /** Posts to the updates channel. Does nothing when no webhook is set. */
 export async function postToChannel(
   content: string,

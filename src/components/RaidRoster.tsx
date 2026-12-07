@@ -12,6 +12,7 @@ import {
   autoFill,
   isRole,
   raidSize,
+  rosterString,
 } from '../lib/events'
 import { classColor, className } from '../lib/format'
 import { getLastRoster, saveRoster } from '../server/events.functions'
@@ -34,6 +35,8 @@ type Shown = {
   guest: boolean
   /** What the player has said about the event, if anything. */
   reply: string | null
+  /** Whether the leader's addon saw them there; null when not known. */
+  attended?: boolean | null
 }
 
 const heading = 'text-xs font-medium uppercase tracking-wide text-stone-500'
@@ -113,6 +116,16 @@ function Groups({
                   {!slot.guest && slot.reply === null && (
                     <span className={cx(tag, 'ml-1')}>no reply</span>
                   )}
+                  {slot.attended === true && (
+                    <span className={cx(tag, 'ml-1 text-emerald-300')}>
+                      came
+                    </span>
+                  )}
+                  {slot.attended === false && (
+                    <span className={cx(tag, 'ml-1 text-red-400')}>
+                      no-show
+                    </span>
+                  )}
                 </>
               ) : (
                 <span className="text-stone-600">Open</span>
@@ -156,7 +169,37 @@ export function RosterView({ event }: { event: GuildEvent }) {
     <div className="space-y-3">
       <Needs event={event} roles={filled.map((s) => s.role)} />
       <Groups event={event} filled={filled} />
+      {event.attendanceAt && (
+        <p className="text-xs text-stone-500">
+          Who came was noted by the raid leader’s addon. Only officers see it.
+        </p>
+      )}
     </div>
+  )
+}
+
+/**
+ * Copies the roster as the string the addon takes: paste it into the window
+ * that /gh raid opens in game.
+ */
+export function CopyRosterString({ event }: { event: GuildEvent }) {
+  const [copied, setCopied] = useState(false)
+  if (event.slots.length === 0) return null
+  return (
+    <Button
+      variant="ghost"
+      title="For the addon: paste it into the window /gh raid opens in game"
+      onClick={() => {
+        void navigator.clipboard
+          .writeText(rosterString(event, event.slots))
+          .then(() => {
+            setCopied(true)
+            setTimeout(() => setCopied(false), 2000)
+          })
+      }}
+    >
+      {copied ? 'Copied' : 'Copy roster string'}
+    </Button>
   )
 }
 

@@ -52,6 +52,17 @@ export const config = {
     get publicKey() {
       return env('DISCORD_PUBLIC_KEY')
     },
+    /** The bot's token: raid posts are made and edited with it. */
+    get botToken() {
+      return env('DISCORD_BOT_TOKEN')
+    },
+    /** Where Discord's API is; only tests point it elsewhere. */
+    get apiUrl() {
+      return (env('DISCORD_API_URL') || 'https://discord.com/api/v10').replace(
+        /\/$/,
+        '',
+      )
+    },
     /** Channel webhook for guild updates; nothing is posted without it. */
     get webhookUrl() {
       return env('DISCORD_WEBHOOK_URL')

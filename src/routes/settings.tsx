@@ -6,7 +6,9 @@ import { themeCss } from '../lib/theme'
 import { ROLES, raidSize } from '../lib/events'
 import {
   deleteRaidTemplate,
+  getRaidSettings,
   getRaidTemplates,
+  saveRaidSettings,
   saveRaidTemplate,
 } from '../server/events.functions'
 import { saveSettings } from '../server/guild.functions'
@@ -15,7 +17,13 @@ export const Route = createFileRoute('/settings')({
   beforeLoad: ({ context }) => {
     if (!context.site.viewer?.officer) throw redirect({ to: '/' })
   },
-  loader: () => getRaidTemplates(),
+  loader: async () => {
+    const [templates, raids] = await Promise.all([
+      getRaidTemplates(),
+      getRaidSettings(),
+    ])
+    return { templates, raids }
+  },
   component: Settings,
 })
 
@@ -172,6 +180,7 @@ function Settings() {
         </form>
       </Card>
       <RaidTemplates />
+      <RaidsInDiscord />
     </div>
   )
 }
@@ -182,7 +191,7 @@ const NUMBERS = [
 ] as const
 
 function RaidTemplates() {
-  const templates = Route.useLoaderData()
+  const { templates } = Route.useLoaderData()
   return (
     <Card title="Raid templates" className="max-w-2xl">
       <p className="mb-4 text-sm text-stone-400">
@@ -196,6 +205,94 @@ function RaidTemplates() {
         ))}
         <TemplateRow key={`new-${templates.length}`} />
       </div>
+    </Card>
+  )
+}
+
+function RaidsInDiscord() {
+  const { raids } = Route.useLoaderData()
+  const router = useRouter()
+  const { busy, error, run } = useAction()
+  const [channelId, setChannelId] = useState(raids.channelId)
+  const [minutes, setMinutes] = useState(String(raids.reminderMinutes))
+  const [saved, setSaved] = useState(false)
+  return (
+    <Card title="Raids in Discord" className="max-w-2xl">
+      <p className="mb-4 text-sm text-stone-400">
+        Each raid gets one post in this channel, kept up to date, with buttons
+        to reply from Discord. The roster being published, someone picked
+        dropping out, and the reminder are said under it.
+      </p>
+      {!raids.botReady && (
+        <p className="mb-4 text-sm text-amber-300">
+          Nothing is posted yet: the site has no bot token (DISCORD_BOT_TOKEN).
+          The README’s Discord setup says how to add it.
+        </p>
+      )}
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void run(async () => {
+            await saveRaidSettings({
+              data: { channelId, reminderMinutes: Number(minutes) },
+            })
+            await router.invalidate()
+            setSaved(true)
+          })
+        }}
+      >
+        <div>
+          <label htmlFor="raid-channel" className={label}>
+            Raids channel id
+          </label>
+          <Input
+            id="raid-channel"
+            value={channelId}
+            inputMode="numeric"
+            placeholder="123456789012345678"
+            onChange={(e) => {
+              setChannelId(e.target.value.trim())
+              setSaved(false)
+            }}
+            className="w-full"
+          />
+          <p className={hint}>
+            In Discord, right-click the channel and choose Copy Channel ID (turn
+            on Developer Mode under Advanced settings to see it). The bot must
+            be allowed to see the channel and send messages there. Leave it
+            empty to post nothing.
+          </p>
+        </div>
+        <div>
+          <label htmlFor="raid-reminder" className={label}>
+            Reminder, minutes before the raid
+          </label>
+          <Input
+            id="raid-reminder"
+            type="number"
+            min={0}
+            max={1440}
+            value={minutes}
+            onChange={(e) => {
+              setMinutes(e.target.value)
+              setSaved(false)
+            }}
+            className="w-28"
+          />
+          <p className={hint}>
+            Mentions the picked roster, or everyone going when no roster is
+            published. 0 sends no reminder.
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <Button type="submit" disabled={busy}>
+            {busy ? 'Saving…' : 'Save'}
+          </Button>
+          {saved && <span className="text-sm text-emerald-300">Saved.</span>}
+        </div>
+        <ErrorText error={error} />
+      </form>
     </Card>
   )
 }

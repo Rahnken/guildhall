@@ -89,6 +89,12 @@ The roster is a draft only officers see until it is published. Members then see 
 
 **First come, first served.** Replies are kept in the order they were given, and that order decides who Auto-fill takes and how the bench is listed. Changing the characters, roles or note of a reply keeps its place in line. Changing the answer itself (say from "can't make it" to "going"), or removing the reply and replying again, goes to the back. Hovering a name shows when its place in line dates from, and the roster builder shows it beside each player.
 
+**Raids in Discord.** With a bot token and a raids channel set (see Discord setup), each raid gets one post in that channel, which the site edits as replies and the roster change. Its buttons reply from Discord: Going or Maybe asks, privately, which character and which role, and "Can't make it" is saved at once. Someone who has replied before keeps what they offered, and only the answer changes. A second choice or a note is added on the site. The buttons only work for someone who has signed in to the site and claimed a character, since that is what ties a Discord account to characters; anyone else is sent to the site.
+
+Editing a post notifies nobody, so three things are said in a new message under it: the roster being published (mentioning everyone picked), someone picked dropping out after that (mentioning the officer roles), and a reminder before the raid (mentioning the picked roster, or everyone going when none is published; 60 minutes before unless changed in Settings). A plain event gets no post. The post loses its buttons once the raid is over, and goes when the event is deleted. The site has no scheduler of its own: reminders are checked on the health check Fly makes every 30 seconds, so they can be up to a minute late.
+
+**Raid night in game.** The raid leader needs the addon; nobody else does. "Copy roster string" on a raid with a roster copies it in a form the addon reads. In game, `/gh raid` opens a window to paste it into. Then "Invite" (or `/gh raid invite`) invites everyone on the roster who is not in the group, "Groups" moves raid members into the groups picked on the site, and "Missing" lists who is not here and who is here without being on the roster. A party holds five, so for a bigger raid invite once, wait for someone to join, and invite again: the second press makes it a raid and invites the rest. While a roster is loaded the addon notes everyone it sees in the group. After the leader's next upload the roster shows "came" or "no-show" beside each player, to officers only. Guests are not tracked.
+
 **Weekly events.** A weekly event is one row at a time. Once it starts, a copy a week later is made and becomes the repeating one, with no replies yet and the same raid setup, so members can only reply to the next occurrence. Changing the upcoming one changes those after it; "Cancel this week" skips one week; unticking "Repeats every week", or deleting it, ends the series. The copy keeps the same hour on the clock of the officer who set the time, including across a clock change. There is no scheduler: the copy is made the next time anyone opens the page or runs `/events`.
 
 After deploying this, run `npm run discord:register` so Discord knows about `/events`.
@@ -155,10 +161,11 @@ Things to know:
 1. Create an application at <https://discord.com/developers/applications>.
 2. **OAuth2**: add the redirect `https://<your site>/auth/callback`. Copy the client ID and secret to `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`.
 3. **General Information**: copy the public key to `DISCORD_PUBLIC_KEY`, and set the Interactions Endpoint URL to `https://<your site>/api/discord/interactions`. Discord checks the URL when you save, so the site must already be deployed with the public key set.
-4. **Bot**: copy the token to `DISCORD_BOT_TOKEN`. It is only used to register the commands.
-5. Add the application to the server with the `applications.commands` scope, then run `npm run discord:register`.
-6. Set `DISCORD_GUILD_ID` to the server's ID and `DISCORD_OFFICER_ROLE_IDS` to the officer role IDs. If the server has guests who should not see guild data, also set `DISCORD_MEMBER_ROLE_IDS`.
-7. Optional: create a webhook on the updates channel and set `DISCORD_WEBHOOK_URL`.
+4. **Bot**: copy the token to `DISCORD_BOT_TOKEN`. It registers the commands, and the site posts raids with it, so set it on the site too (`fly secrets set DISCORD_BOT_TOKEN=...`).
+5. Add the application to the server with the `applications.commands` and `bot` scopes, then run `npm run discord:register`. In the raids channel the bot needs View Channel, Send Messages and Embed Links. To notify officers when someone drops out it also needs "Mention @everyone, @here and All Roles", unless the officer roles can be mentioned by anyone.
+6. Raids: on the site's Settings page, under "Raids in Discord", paste the raids channel's ID.
+7. Set `DISCORD_GUILD_ID` to the server's ID and `DISCORD_OFFICER_ROLE_IDS` to the officer role IDs. If the server has guests who should not see guild data, also set `DISCORD_MEMBER_ROLE_IDS`.
+8. Optional: create a webhook on the updates channel and set `DISCORD_WEBHOOK_URL`.
 
 Sign-in reads roles when a member signs in and keeps them for seven days. Someone who loses a role keeps access until then.
 
@@ -202,7 +209,7 @@ The deploy needs one repository secret, `FLY_API_TOKEN`: a deploy token for the 
 - `src/server/guild.functions.ts`: what the pages read and change, including character claims.
 - `src/lib/crafting.ts` and `src/server/crafting.server.ts`: the shape of a professions upload, matching it to the recipe list, and storing it.
 - `src/server/requests.functions.ts`: crafting requests and their channel posts.
-- `src/lib/events.ts`, `src/server/events.server.ts` and `src/server/events.functions.ts`: roles and replies, raid setups, the weekly repeat, and what the Events page reads and changes. `src/components/RaidRoster.tsx` is the roster builder and the published roster.
+- `src/lib/events.ts`, `src/server/events.server.ts` and `src/server/events.functions.ts`: roles and replies, raid setups, the weekly repeat, and what the Events page reads and changes. `src/components/RaidRoster.tsx` is the roster builder and the published roster. `src/server/raids.server.ts` saves replies and keeps each raid's Discord post, announcements and reminder; `src/server/raidButtons.server.ts` answers the post's buttons. `addon/MankriksFluffers/Raid.lua` is the in-game side.
 - `src/server/session.server.ts`: the signed sign-in cookie. There is no session table.
 - `src/routes`: file-based routes. `src/routeTree.gen.ts` is generated: don't edit it.
 

@@ -177,4 +177,57 @@ assert(g.tabard.info.emblemStyle == 101 and g.tabard.info.backgroundColor == nil
 local reloads = 0; function ReloadUI() reloads = reloads + 1 end
 SlashCmdList["MANKRIKSFLUFFERS"]("sync"); assert(reloads == 1, "/gh sync reloads the interface")
 assert(MankriksFluffersDB.characters["Rahn Ken - "] == nil and MankriksFluffersDB.guilds["Test Guild - "] == nil, "blank realm made no new records")
+-- Raid night. The realm is back; a party of three, then a raid.
+function GetRealmName() return "Testrealm" end
+local R = ADDON_TABLE.raid
+local bad, why = R.parse("hello"); assert(bad == nil and why:find("not a roster string"))
+assert(R.parse("MF1~7~Cut~Thrall=T") == nil, "a cut-off string is refused")
+local parsed = R.parse(" MF1~7~Barrow Deeps~Rahn Ken=T1~Hamuul=H1~Jaina=D2~Pug-Otherrealm=D2 ")
+assert(parsed.id == 7 and parsed.title == "Barrow Deeps" and #parsed.members == 4)
+assert(parsed.members[2].role == "healer" and parsed.members[3].group == 2)
+local party, raid, invited, converted, moves = {"Hamuul"}, nil, {}, 0, {}
+local names = {player = {"Rahn", "Ken"}}
+function UnitName(unit)
+  if names[unit] then return names[unit][1], names[unit][2] end
+  local i = tonumber(unit:match("^party(%d)$")); return i and party[i] or nil
+end
+function IsInRaid() return raid ~= nil end
+function GetNumGroupMembers() return raid and #raid or (#party + 1) end
+function GetRaidRosterInfo(i) local m = raid[i]; if m then return m[1], 0, m[2] end end
+function InviteUnit(name) invited[#invited + 1] = name end
+function ConvertToRaid() converted = converted + 1 end
+function UnitIsGroupLeader() return true end
+function SetRaidSubgroup(i, to) moves[#moves + 1] = "set " .. raid[i][1] .. " " .. to; raid[i][2] = to end
+function SwapRaidSubgroup(i, j) moves[#moves + 1] = "swap " .. raid[i][1] .. " " .. raid[j][1]; raid[i][2], raid[j][2] = raid[j][2], raid[i][2] end
+local slash = SlashCmdList["MANKRIKSFLUFFERS"]
+slash("raid invite")                  -- nothing loaded: says so, invites nobody
+assert(#invited == 0)
+slash("raid MF1~7~Barrow Deeps~Rahn Ken=T1~Hamuul=H1~Jaina=D2~Pug-Otherrealm=D2")
+assert(g.raid.id == 7 and g.raid.title == "Barrow Deeps", "roster kept in the guild record, capitals intact")
+assert(g.raids[7].seen["Rahn Ken"] and g.raids[7].seen["Hamuul"] and not g.raids[7].seen["Jaina"], "who is here is noted on load")
+local missing, extra = R.compare()
+assert(#missing == 2 and missing[1] == "Jaina" and #extra == 0)
+slash("raid invite")
+assert(#invited == 2 and invited[1] == "Jaina" and invited[2] == "Pug-Otherrealm" and converted == 0, "invites the missing, not those here or me")
+slash("raid groups"); assert(#moves == 0, "no moving outside a raid")
+-- Six on the roster and alone: a party's worth of invites, then the rest once it is a raid.
+party, invited = {}, {}
+slash("raid MF1~8~Big~Rahn Ken=T1~A=D1~B=D1~C=D1~D=D1~E=D2")
+slash("raid invite"); assert(#invited == 4 and converted == 0, "alone: four invites, no raid yet")
+party, invited = {"A"}, {}
+slash("raid invite"); assert(converted == 1 and #invited == 4, "with one joined: made a raid, invited the rest")
+-- In a raid: Jaina is in the wrong group, and group 1 is full of people who belong there or nowhere.
+slash("raid MF1~7~Barrow Deeps~Rahn Ken=T1~Hamuul=H1~Jaina=D2~Pug-Otherrealm=D2")
+raid = { {"Rahn Ken", 2}, {"Hamuul-Testrealm", 1}, {"Jaina", 1}, {"Stranger", 1}, {"S2", 1}, {"S3", 1}, {"S4", 1} }
+fire("GROUP_ROSTER_UPDATE")
+assert(g.raids[7].seen["Jaina"] and g.raids[7].seen["Stranger"] and g.raids[7].at == now, "raid members noted as they join")
+slash("raid groups")
+assert(moves[1] == "swap Rahn Ken Jaina" and #moves == 1, "full group entered by swapping: " .. table.concat(moves, "; "))
+assert(raid[1][2] == 1 and raid[3][2] == 2)
+slash("raid groups"); assert(#moves == 1, "a second press moves nobody")
+missing, extra = R.compare()
+assert(#missing == 1 and missing[1] == "Pug-Otherrealm" and #extra == 4, "missing and extras")
+assert(R.summary() == "Barrow Deeps: 4 players, 3 here.")
+slash("raid")                         -- no window on this fake client: says so, no error
+slash("raid clear"); assert(g.raid == nil and g.raids[7] ~= nil, "clearing keeps who came")
 io.write("addon logic OK\n")

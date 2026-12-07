@@ -15,7 +15,16 @@ import {
   raidSize,
   readRaidSetup,
 } from '#/lib/events'
-import { listedEvents, listedSince } from './events.server'
+import { config } from './config.server'
+import { listedEvents } from './events.server'
+import {
+  announceRoster,
+  answerEvent,
+  raidSettings,
+  removeRaidPost,
+  syncRaidPost,
+  withdrawAnswer,
+} from './raids.server'
 import { requireMember, requireOfficer } from './session.server'
 
 type Loose = Record<string, unknown>
@@ -95,6 +104,7 @@ export const getEvents = createServerFn({ method: 'GET' }).handler(async () => {
         damage: event.damage,
         minLevel: event.minLevel,
         weekly: event.previousId !== null,
+        attendanceAt: viewer.officer ? event.attendanceAt : null,
         rosterPublished: published,
         slots: slots.map((slot) => ({
           position: slot.position,
@@ -104,6 +114,8 @@ export const getEvents = createServerFn({ method: 'GET' }).handler(async () => {
           name: slot.character?.name ?? slot.guestName,
           level: slot.character?.level ?? 0,
           classToken: slot.character?.classToken ?? '',
+          // Who came is the officers' record.
+          attended: viewer.officer ? slot.attended : null,
           // What the player has said, for marking the unconfirmed.
           reply:
             (slot.character?.memberId &&
@@ -229,13 +241,21 @@ export const saveEvent = createServerFn({ method: 'POST' })
       const event = await prisma.event.create({
         data: { ...fields, createdBy: viewer.name },
       })
+      void syncRaidPost(event.id)
       return { id: event.id }
     }
-    const { count } = await prisma.event.updateMany({
+    const before = await prisma.event.findUnique({ where: { id } })
+    if (!before) throw new Error('That event is gone.')
+    await prisma.event.update({
       where: { id },
-      data: fields,
+      data: {
+        ...fields,
+        // A new time gets its own reminder.
+        ...(before.startsAt.getTime() === fields.startsAt.getTime()
+          ? {}
+          : { reminderSentAt: null }),
+      },
     })
-    if (count === 0) throw new Error('That event is gone.')
     // A smaller raid, or no raid at all, has no room for the last places.
     await prisma.rosterSlot.deleteMany({
       where: { eventId: id, position: { gte: raidSize(fields) } },
@@ -245,6 +265,7 @@ export const saveEvent = createServerFn({ method: 'POST' })
         where: { id },
         data: { rosterPublishedAt: null },
       })
+    void syncRaidPost(id)
     return { id }
   })
 
@@ -261,6 +282,7 @@ export const cancelEvent = createServerFn({ method: 'POST' })
       data: { cancelled: data.cancelled },
     })
     if (count === 0) throw new Error('That event is gone.')
+    void syncRaidPost(data.id)
   })
 
 /** Removes an event and its replies. A weekly one stops repeating. */
@@ -268,7 +290,9 @@ export const deleteEvent = createServerFn({ method: 'POST' })
   .validator(eventId)
   .handler(async ({ data }) => {
     requireOfficer()
+    const event = await prisma.event.findUnique({ where: { id: data.id } })
     await prisma.event.deleteMany({ where: { id: data.id } })
+    if (event) void removeRaidPost(event)
   })
 
 /**
@@ -302,73 +326,14 @@ export const respondToEvent = createServerFn({ method: 'POST' })
     }
   })
   .handler(async ({ data }) => {
-    const viewer = requireMember()
-    const [event, characters] = await Promise.all([
-      prisma.event.findUnique({ where: { id: data.id } }),
-      prisma.character.findMany({
-        where: { id: { in: data.offers.map((o) => o.characterId) } },
-      }),
-    ])
-    if (!event) throw new Error('That event is gone.')
-    if (event.cancelled) throw new Error('That event has been cancelled.')
-    if (event.startsAt < listedSince(new Date()))
-      throw new Error('That event is over.')
-    for (const offer of data.offers) {
-      const character = characters.find((c) => c.id === offer.characterId)
-      if (character?.memberId !== viewer.id)
-        throw new Error(
-          'Answer with a character you have claimed on the roster.',
-        )
-      if (character.level < event.minLevel)
-        throw new Error(
-          `${character.name} is level ${character.level}; this needs level ${event.minLevel}.`,
-        )
-    }
-
-    await prisma.member.upsert({
-      where: { id: viewer.id },
-      create: { id: viewer.id, name: viewer.name },
-      update: { name: viewer.name },
-    })
-    const offers = {
-      create: data.offers.map((offer, position) => ({ ...offer, position })),
-    }
-    const answer = { reply: data.reply, note: data.note }
-    const key = { eventId_memberId: { eventId: event.id, memberId: viewer.id } }
-    const before = await prisma.eventSignup.findUnique({ where: key })
-    await prisma.eventSignup.upsert({
-      where: key,
-      create: { eventId: event.id, memberId: viewer.id, ...answer, offers },
-      update: {
-        ...answer,
-        offers: { deleteMany: {}, ...offers },
-        // A new answer goes to the back of the line: saying "can't make
-        // it" early does not hold a place for a later "going".
-        ...(before?.reply === data.reply ? {} : { queuedAt: new Date() }),
-      },
-    })
-    if (data.reply === 'out') await leaveRoster(event.id, viewer.id)
-  })
-
-/**
- * Takes a member off an event's roster, leaving their place open for an
- * officer to fill: nobody is moved up from the bench.
- */
-const leaveRoster = (event: number, memberId: string) =>
-  prisma.rosterSlot.deleteMany({
-    where: { eventId: event, character: { memberId } },
+    const { id, ...answer } = data
+    await answerEvent(requireMember(), { eventId: id, ...answer })
   })
 
 /** Takes the viewer's answer back, as if they had never replied. */
 export const withdrawFromEvent = createServerFn({ method: 'POST' })
   .validator(eventId)
-  .handler(async ({ data }) => {
-    const viewer = requireMember()
-    await prisma.eventSignup.deleteMany({
-      where: { eventId: data.id, memberId: viewer.id },
-    })
-    await leaveRoster(data.id, viewer.id)
-  })
+  .handler(({ data }) => withdrawAnswer(requireMember(), data.id))
 
 /**
  * Replaces a raid's roster with the places an officer picked, and can
@@ -426,10 +391,23 @@ export const saveRoster = createServerFn({ method: 'POST' })
     if (new Set(members).size < members.length)
       throw new Error('Two characters of the same player are picked.')
 
+    // Who came is kept for anyone still on the roster after the change.
+    const came = new Map(
+      (await prisma.rosterSlot.findMany({ where: { eventId: event.id } })).map(
+        (slot) => [slot.characterId, slot.attended],
+      ),
+    )
     await prisma.$transaction([
       prisma.rosterSlot.deleteMany({ where: { eventId: event.id } }),
       prisma.rosterSlot.createMany({
-        data: data.slots.map((slot) => ({ ...slot, eventId: event.id })),
+        data: data.slots.map((slot) => ({
+          ...slot,
+          eventId: event.id,
+          attended:
+            slot.characterId === null
+              ? null
+              : (came.get(slot.characterId) ?? null),
+        })),
       }),
       ...(data.published === null
         ? []
@@ -444,6 +422,50 @@ export const saveRoster = createServerFn({ method: 'POST' })
             }),
           ]),
     ])
+    // Only the first publishing tells everyone picked; later changes just
+    // show in the post.
+    if (data.published === true && event.rosterPublishedAt === null)
+      void announceRoster(event.id)
+    else void syncRaidPost(event.id)
+  })
+
+/** Where raids are posted in Discord, and whether the bot is set up to. */
+export const getRaidSettings = createServerFn({ method: 'GET' }).handler(
+  async () => {
+    requireOfficer()
+    const { channelId, reminderMinutes } = await raidSettings()
+    return {
+      channelId,
+      reminderMinutes,
+      botReady: config.discord.botToken !== '',
+    }
+  },
+)
+
+export const saveRaidSettings = createServerFn({ method: 'POST' })
+  .validator((data: unknown) => {
+    const d = record(data)
+    const channelId = text(d.channelId, 30)
+    if (channelId && !/^\d{15,25}$/.test(channelId))
+      throw new Error(
+        'The channel id is a long number: right-click the channel in Discord and choose Copy Channel ID.',
+      )
+    const reminderMinutes = Number(d.reminderMinutes ?? 0)
+    if (
+      !Number.isInteger(reminderMinutes) ||
+      reminderMinutes < 0 ||
+      reminderMinutes > 24 * 60
+    )
+      throw new Error('The reminder is a whole number of minutes, up to a day.')
+    return { channelId, reminderMinutes }
+  })
+  .handler(async ({ data }) => {
+    requireOfficer()
+    await prisma.raidSettings.upsert({
+      where: { id: 1 },
+      create: { id: 1, ...data },
+      update: data,
+    })
   })
 
 /**

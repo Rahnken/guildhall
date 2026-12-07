@@ -643,6 +643,12 @@ frame:SetScript("OnEvent", function(_, event, arg1)
         MankriksFluffersDB = MankriksFluffersDB or {}
         db = MankriksFluffersDB
         db.version = 1
+        -- Which version of the addon wrote this file, so the website can
+        -- say when a newer one is out.
+        local metadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or
+                             GetAddOnMetadata
+        local version = try(metadata, "MankriksFluffers", "Version")
+        db.addonVersion = type(version) == "string" and version or nil
         db.guilds = db.guilds or {}
         db.characters = db.characters or {}
         adoptBlankRealm()

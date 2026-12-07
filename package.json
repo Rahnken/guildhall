@@ -23,6 +23,7 @@
     "icons:read": "dotenv -e .env.local -- tsx scripts/icons.ts read",
     "sync:watch": "dotenv -e .env.local -- tsx scripts/sync.ts --watch",
     "recipes:import": "dotenv -e .env.local -- node scripts/import-recipes.mjs",
+    "discord:setup": "bash scripts/discord-setup.sh",
     "discord:register": "dotenv -e .env.local -- tsx scripts/register-commands.mjs",
     "lint": "eslint src scripts tests",
     "format": "prettier --write . && eslint --fix",

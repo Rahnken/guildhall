@@ -124,6 +124,12 @@ local function guildRecord()
     return guild
 end
 
+-- Tells Button.lua that something about a profession is new since the game
+-- last saved, so it can offer to save.
+local function changed(name, what)
+    if shared.professionChanged then shared.professionChanged(name, what) end
+end
+
 -- What Raid.lua needs from here.
 shared.say, shared.shortName, shared.unitName = say, shortName, unitName
 shared.guildRecord = guildRecord
@@ -323,6 +329,9 @@ local function scanSkills()
         if type(name) ~= "string" or not PROFESSIONS[name] then return end
         found[name], any = true, true
         local profession = professionRecord(character, name)
+        if profession.skill ~= (rank or 0) then
+            changed(name, {level = rank or 0})
+        end
         profession.skill = rank or 0
         profession.max = maxRank or 0
         profession.scannedAt = time()
@@ -356,7 +365,10 @@ local function scanSkills()
     end
     if complete then
         for name in pairs(character.professions) do
-            if not found[name] then character.professions[name] = nil end
+            if not found[name] then
+                character.professions[name] = nil
+                changed(name, {dropped = true})
+            end
         end
     end
     return complete
@@ -393,6 +405,7 @@ local function saveRecipes(name, rank, maxRank, list)
         end
     end
     if rank and rank > 0 then
+        if profession.skill ~= rank then changed(name, {level = rank}) end
         profession.skill, profession.max = rank, maxRank or profession.max
     end
     profession.skill = profession.skill or 0
@@ -401,6 +414,7 @@ local function saveRecipes(name, rank, maxRank, list)
     lastWindow = name .. ": " .. #list .. " recipe(s) read"
     if added > 0 then
         say(name .. ": " .. added .. " new recipe(s) saved.")
+        changed(name, {recipes = added})
     end
 end
 
@@ -635,6 +649,7 @@ frame:SetScript("OnEvent", function(_, event, arg1)
     elseif not db then
         return
     elseif event == "PLAYER_ENTERING_WORLD" then
+        if shared.afterSave then shared.afterSave() end
         requestRoster()
         scanSkills()
     elseif event == "SKILL_LINES_CHANGED" then
@@ -683,11 +698,15 @@ SlashCmdList["MANKRIKSFLUFFERS"] = function(msg)
         scanSkills()
         scanTradeSkill()
         scanCraft()
-        if ReloadUI then
+        if shared.saveNow then
+            shared.saveNow()
+        elseif ReloadUI then
             ReloadUI()
         else
             say("type /reload to save.")
         end
+    elseif command == "button" then
+        if shared.toggleButton then shared.toggleButton() end
     elseif command == "raid" then
         -- The rest keeps its capitals: it can be a roster string.
         if shared.raid then
@@ -698,6 +717,7 @@ SlashCmdList["MANKRIKSFLUFFERS"] = function(msg)
     else
         say("/gh status shows what is saved; /gh scan saves the roster now; " ..
                 "/gh sync reloads the interface so the game saves it; " ..
-                "/gh raid takes a raid roster from the website.")
+                "/gh raid takes a raid roster from the website; " ..
+                "/gh button turns the save button off or on.")
     end
 end

@@ -19,7 +19,7 @@ const load = (file) =>
 const test = read('./addon.test.lua').replace(
   'ADDON_SOURCE()',
   () =>
-    `${load('MankriksFluffers.lua')}\n${load('Icons.lua')}\n${load('Raid.lua')}`,
+    `${load('MankriksFluffers.lua')}\n${load('Icons.lua')}\n${load('Raid.lua')}\n${load('Button.lua')}`,
 )
 
 const state = lauxlib.luaL_newstate()

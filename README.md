@@ -61,6 +61,8 @@ The Crafting page answers "who can make this?". It lists every recipe by profess
 - Recipes are only ever added to by the addon, because a search or filter in the profession window hides part of the list. Dropping a profession removes it.
 - The upload reports recipes the site's list does not have. A lot of those means `recipes.json` is out of date.
 
+**The save button.** The game only writes the addon's data when the interface reloads or the character logs out. When a character's professions have changed since then (a level went up, a recipe was learned, a profession was picked up or dropped), the addon shows a small "Save professions" button; its tooltip lists what changed. Clicking it reloads the interface, as `/gh sync` does, and a line in chat afterwards says to upload the file unless the sync script is running. The addon cannot send anything to the site itself. Right-click hides the button until the next change, dragging moves it, and `/gh button` turns it off or back on.
+
 **Where the icons and item descriptions come from.** The game itself. This only needs redoing after a game patch or a recipe re-import:
 
 1. `npm run icons:ids` writes the list of items and spells to look up into the addon (`RecipeIds.lua`); then `npm run addon:install`.
@@ -148,7 +150,8 @@ The game writes the addon's file on logout or `/reload`. Then either:
   - `npm run sync:watch` stays running and uploads every time the game saves. With it running, `/gh sync` in game (which reloads the interface) is all it takes to update the site.
   - `npm run sync -- --dry` shows what would be sent.
   - It needs `SITE_URL` and `INGEST_TOKEN` in `.env.local`. The token must be one of the site's `INGEST_TOKENS`.
-- **Upload page**, for any officer: sign in, open `/sync`, and choose `WTF/Account/<account>/SavedVariables/MankriksFluffers.lua`.
+- **Upload page**, for any officer: sign in, open `/sync`, and choose `WTF/Account/<account>/SavedVariables/MankriksFluffers.lua`. It sends everything in the file, as the sync script does: the roster, the bank, who came to raids, and the professions of the characters on that account.
+- **Crafting page**, for any member: the upload there takes the same file and sends only the professions in it.
 
 Things to know:
 

@@ -11,7 +11,22 @@ local handler, requests, toggles = nil, 0, 0
 local now = 1000000
 function time() return now end
 function print(...) io.write("  [chat] ", ..., "\n") end
-function CreateFrame() return { RegisterEvent = function() end, SetScript = function(_, _, fn) handler = fn end } end
+-- A button takes any call and remembers its scripts; other frames are the bare event frame.
+local saveButton
+function CreateFrame(kind)
+  if kind == "Button" then
+    saveButton = setmetatable({ scripts = {}, shown = false }, { __index = function(_, method)
+      if method == "SetScript" then return function(self, name, fn) self.scripts[name] = fn end end
+      if method == "Show" then return function(self) self.shown = true end end
+      if method == "Hide" then return function(self) self.shown = false end end
+      if method == "GetPoint" then return function() return "TOP", nil, "TOP", 10, -20 end end
+      return function() end
+    end })
+    return saveButton
+  end
+  return { RegisterEvent = function() end, SetScript = function(_, _, fn) handler = fn end }
+end
+UIParent = {}
 function UnitName() return "Rahn", "Ken" end
 function UnitFactionGroup() return "Horde" end
 function GetRealmName() return "Testrealm" end
@@ -111,11 +126,17 @@ assert(tab.name == "Materials" and #tab.items == 2 and tab.items[1].id == 2589 a
 assert(g.bank.money == 1234567 and g.bank.tabCount == 3)
 local c = MankriksFluffersDB.characters["Rahn Ken - Testrealm"]
 assert(c.professions.Tailoring.skill == 140 and c.professions.Tailoring.max == 150, "level read at login")
+-- Nothing was saved for this character before: the button appears and says what is new.
+local S = ADDON_TABLE
+assert(saveButton and saveButton.shown and S.changes()[1] == "Tailoring: now 140", "button shown for a first reading")
+saveButton.scripts.OnClick(saveButton, "RightButton"); assert(not saveButton.shown, "right-click hides it")
+fire("SKILL_LINES_CHANGED"); assert(not saveButton.shown, "nothing new: it stays hidden")
 assert(c.professions.Staves == nil and c.professions.Cooking == nil, "only professions are kept")
 skills[2][4] = 142                    -- two skill-ups since login
 fire("TRADE_SKILL_SHOW")              -- a search is hiding part of the list
 assert(c.professions.Tailoring.recipes["Linen Bag"] == "enchant:3755" and c.professions.Tailoring.recipes["Bags"] == nil)
 assert(c.professions.Tailoring.skill == 142, "window level is newer")
+assert(saveButton.shown and table.concat(S.changes(), "; ") == "Enchanting: now 30, 1 new recipe; Tailoring: now 142, 1 new recipe", "a skill-up and a recipe bring it back: " .. table.concat(S.changes(), "; "))
 searching = false; fire("TRADE_SKILL_UPDATE")
 searching = true; fire("TRADE_SKILL_UPDATE")   -- searching again must not forget recipes
 local known = 0; for _ in pairs(c.professions.Tailoring.recipes) do known = known + 1 end
@@ -128,6 +149,7 @@ fire("SKILL_LINES_CHANGED"); assert(c.professions.Enchanting ~= nil, "nothing dr
 skills[5][3] = true; skills[6] = {"Cooking", false, false, 12, 0, 0, 75}
 fire("SKILL_LINES_CHANGED")
 assert(c.professions.Enchanting == nil and c.professions.Cooking.skill == 12, "dropped profession forgotten, new one found")
+assert(table.concat(S.changes(), "; ") == "Cooking: now 12; Enchanting dropped; Tailoring: now 142, 3 new recipes", table.concat(S.changes(), "; "))
 assert(known == 3 and c.professions.Tailoring.recipes["Linen Cloak"] == "enchant:2387")
 -- A record an earlier version saved under a blank realm was folded into the real one.
 assert(MankriksFluffersDB.guilds["Test Guild - "] == nil and g.bank.tabs[7].scannedAt == 9, "blank-realm record adopted")
@@ -176,6 +198,13 @@ assert(g.tabard.emblemFile == "Emblem_101_15_TU_U" and g.tabard.emblemIndex == 1
 assert(g.tabard.info.emblemStyle == 101 and g.tabard.info.backgroundColor == nil, "newer tabard description, plain values only")
 local reloads = 0; function ReloadUI() reloads = reloads + 1 end
 SlashCmdList["MANKRIKSFLUFFERS"]("sync"); assert(reloads == 1, "/gh sync reloads the interface")
+-- The button does the same, remembers where it was dragged, and says what to do next after the reload.
+saveButton.scripts.OnClick(saveButton, "LeftButton"); assert(reloads == 2 and MankriksFluffersDB.savedAt == now, "left-click saves")
+saveButton.scripts.OnDragStop(saveButton); assert(MankriksFluffersDB.button.x == 10 and MankriksFluffersDB.button.point == "TOP")
+fire("PLAYER_ENTERING_WORLD"); assert(MankriksFluffersDB.savedAt == nil, "the note after saving is said once")
+SlashCmdList["MANKRIKSFLUFFERS"]("button"); assert(MankriksFluffersDB.noButton and not saveButton.shown, "/gh button turns it off")
+S.professionChanged("Alchemy", {level = 61}); assert(not saveButton.shown, "off means off")
+SlashCmdList["MANKRIKSFLUFFERS"]("button"); assert(not MankriksFluffersDB.noButton and saveButton.shown, "and back on, with changes waiting")
 assert(MankriksFluffersDB.characters["Rahn Ken - "] == nil and MankriksFluffersDB.guilds["Test Guild - "] == nil, "blank realm made no new records")
 -- Raid night. The realm is back; a party of three, then a raid.
 function GetRealmName() return "Testrealm" end

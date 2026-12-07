@@ -1,4 +1,9 @@
-import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
+import {
+  Link,
+  createFileRoute,
+  redirect,
+  useRouter,
+} from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 
 import {
@@ -784,6 +789,7 @@ function Gathering({ professions }: { professions: Crafters }) {
 
 function Mine({ mine }: { mine: Awaited<ReturnType<typeof getMyRecipes>> }) {
   const router = useRouter()
+  const officer = Route.useRouteContext().site.viewer?.officer === true
   const { busy, error, run, setError } = useAction()
   const [lines, setLines] = useState<Array<string>>([])
 
@@ -887,6 +893,22 @@ function Mine({ mine }: { mine: Awaited<ReturnType<typeof getMyRecipes>> }) {
         }}
         className="text-sm text-stone-300 file:mr-3 file:rounded file:border-0 file:bg-sky-500 file:px-3 file:py-1.5 file:font-medium file:text-(--on-sky)"
       />
+      <p className="mt-2 text-xs text-stone-500">
+        This sends your professions and nothing else in the file. The guild
+        roster and bank are sent by officers
+        {officer ? (
+          <>
+            {' '}
+            on the{' '}
+            <Link to="/sync" className="text-sky-300 hover:underline">
+              Sync
+            </Link>{' '}
+            page, where one upload sends both.
+          </>
+        ) : (
+          '.'
+        )}
+      </p>
       {busy && <p className="mt-2 text-sm text-stone-400">Uploading…</p>}
       {lines.map((line) => (
         <p key={line} className="mt-2 text-sm text-emerald-300">

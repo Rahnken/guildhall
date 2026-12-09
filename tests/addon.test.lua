@@ -503,6 +503,7 @@ do
       if method == "Hide" then return function(self) self.shown = false end end
       if method == "CreateFontString" then return function() return widget("FontString") end end
       if method == "CreateTexture" then return function() return widget("Texture") end end
+      if method == "SetTexCoord" then return function(self, l, r, t, b) self.coords = {l, r, t, b} end end
       if method == "SetTexture" then return function(self, path) self.texture = path end end
       if method == "SetColorTexture" then return function(self, r, gr, b, a) self.fill = {r, gr, b, a} end end
       if method:sub(1, 3) == "Get" then return function() return 0 end end
@@ -519,9 +520,12 @@ do
   assert(f.status.value == "Barrow Deeps: 4 players, 3 here.")
   assert(#f.headings == 2 and f.headings[2].value == "Group 2" and #f.lines == 4)
   assert(f.lines[1].text.value == "Rahn Ken (g2)" and f.lines[1].background.shown and f.lines[1].background.fill[2] == 0.65, "amber behind the wrong group")
-  assert(f.lines[1].text.color[1] == 0.78 and f.lines[1].icon.texture:find("Ability_Defend"), "a warrior's colour from the raid, a tank's icon")
+  assert(f.lines[1].text.color[1] == 0.78 and f.lines[1].icon.texture:find("UI-LFG-ICON-ROLES", 1, true) and f.lines[1].icon.coords[1] == 0 and f.lines[1].icon.coords[3] == 67 / 256, "a warrior's colour from the raid, the tank's part of the role picture")
   assert(f.lines[2].text.value == "Hamuul" and f.lines[2].background.shown == false and f.lines[2].text.color[2] == 0.49, "nothing behind someone in place; a druid's colour from the guild roster")
-  assert(f.lines[2].icon.texture:find("Spell_Holy_Heal") and f.lines[3].icon.texture:find("INV_Sword"))
+  assert(f.lines[2].icon.coords[3] == 0 and f.lines[3].icon.coords[3] == 67 / 256 and f.lines[3].icon.coords[1] == 67 / 256, "healer top right of the four, damage under it")
+  function GetTexCoordsForRole(role) return role == "TANK" and 0.5 or 0.6, 0.7, 0.8, 0.9 end
+  assert(R.roleCoords("tank") == 0.5 and R.roleCoords("damage") == 0.6, "the game's own places come first when it gives them")
+  GetTexCoordsForRole = nil
   assert(f.lines[4].text.value == "Pug-Otherrealm" and f.lines[4].background.fill[1] == 0.5 and f.lines[4].text.color[1] == 1, "grey behind someone not here; white for an unknown class")
   assert(f.extra.value == "Here but not on the roster: Stranger, S2, S3, S4" and f.moves.shown == false)
   assert(f.groups.value == "Groups")

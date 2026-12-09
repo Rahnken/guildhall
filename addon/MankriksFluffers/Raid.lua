@@ -590,13 +590,29 @@ local PANEL_TOP = 96
 -- counted. All of them are listed in chat by /gh raid groups.
 local PREVIEW_LINES = 10
 
--- A role's icon: ones every version of the game has had.
-local ROLE_ICONS = {
-    tank = "Interface\\Icons\\Ability_Defend",
-    healer = "Interface\\Icons\\Spell_Holy_Heal",
-    damage = "Interface\\Icons\\INV_Sword_04"
+-- The round role icons the game's own role check shows: one picture with
+-- all of them, and where each sits in it (left, right, top, bottom).
+local ROLE_ICONS = "Interface\\LFGFrame\\UI-LFG-ICON-ROLES"
+local ROLE_COORDS = {
+    tank = {0, 67 / 256, 67 / 256, 134 / 256},
+    healer = {67 / 256, 134 / 256, 0, 67 / 256},
+    damage = {67 / 256, 134 / 256, 67 / 256, 134 / 256}
 }
-local ICON = 12
+-- What the game calls each role, to ask it where the icon is.
+local GAME_ROLE = {tank = "TANK", healer = "HEALER", damage = "DAMAGER"}
+local ICON = 14
+
+-- Where a role's icon sits in the picture: the game's own answer when it
+-- gives one, else the places above.
+function Raid.roleCoords(role)
+    if type(GetTexCoordsForRole) == "function" and GAME_ROLE[role] then
+        local ok, left, right, top, bottom =
+            pcall(GetTexCoordsForRole, GAME_ROLE[role])
+        if ok and left and bottom then return left, right, top, bottom end
+    end
+    local at = ROLE_COORDS[role] or ROLE_COORDS.damage
+    return at[1], at[2], at[3], at[4]
+end
 -- What is behind a player's line: amber in the wrong group, grey when not
 -- here, nothing when here and in place.
 local BACKGROUNDS = {moved = {1, 0.65, 0.1, 0.4}, absent = {0.5, 0.5, 0.5, 0.4}}
@@ -632,10 +648,7 @@ local function playerLine(parent)
     line.icon = line:CreateTexture(nil, "ARTWORK")
     line.icon:SetSize(ICON, ICON)
     line.icon:SetPoint("LEFT", 1, 0)
-    -- Without the icon's own border, which is most of it at this size.
-    if line.icon.SetTexCoord then
-        line.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    end
+    line.icon:SetTexture(ROLE_ICONS)
     line.text = line:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     line.text:SetPoint("LEFT", ICON + 4, 0)
     line.text:SetWidth(COLUMN - ICON - 10)
@@ -823,7 +836,9 @@ local function draw(f)
             line:SetPoint("TOPLEFT", x, y - i * LINE)
             line.text:SetText(Raid.lineText(player))
             line.text:SetTextColor(Raid.classColor(player.class))
-            line.icon:SetTexture(ROLE_ICONS[player.role])
+            if line.icon.SetTexCoord then
+                line.icon:SetTexCoord(Raid.roleCoords(player.role))
+            end
             local behind = BACKGROUNDS[player.state]
             if behind then
                 fill(line.background, behind[1], behind[2], behind[3], behind[4])

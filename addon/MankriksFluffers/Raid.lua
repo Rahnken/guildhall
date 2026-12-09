@@ -168,6 +168,7 @@ function Raid.load(text)
     roster.loadedAt = time()
     guild.raid = roster
     demo = nil
+    Raid.putDown()
     Raid.dropPreview()
     forget(guild)
     say("roster loaded for " .. roster.title .. ": " .. #roster.members ..
@@ -406,6 +407,157 @@ local function leads()
                (UnitIsGroupAssistant and UnitIsGroupAssistant("player"))
 end
 
+---------------------------------------------------------------------------
+-- Changing the plan in the window
+---------------------------------------------------------------------------
+
+-- The roster is the plan: which group each player is picked for. It comes
+-- from the website, and the leader can change it in the window: pick a
+-- player up with a press, then press another player to have the two change
+-- places, or a group's name to move them into it. The change is to the
+-- loaded roster only (the website still has the groups it was given), and
+-- when those players are in the raid they are moved in game at once.
+
+-- The player picked up in the window, as their name on the roster, or nil.
+local held
+function Raid.held() return held end
+function Raid.putDown() held = nil end
+
+local function onRoster(name)
+    local roster = current()
+    for _, member in ipairs(roster and roster.members or {}) do
+        if key(member.name) == key(name) then return member end
+    end
+end
+
+-- Moves the players named to the groups the plan now has them in, where
+-- that can be done without touching anyone else: into a group with room,
+-- or by two of them changing places.
+local function follow(names)
+    if not inRaid() then return end
+    if not demo and not leads() then
+        say("the plan is changed. Only the raid leader or an assistant " ..
+                "can move people in the raid.")
+        return
+    end
+    local here, count, list = {}, {}, {}
+    for _, member in ipairs(groupMembers()) do
+        here[key(member.name)] = member
+        count[member.group] = (count[member.group] or 0) + 1
+    end
+    for _, name in ipairs(names) do
+        local member, picked = here[key(name)], onRoster(name)
+        if member and picked then
+            member.want = picked.group
+            list[#list + 1] = member
+        end
+    end
+    local function set(member, to)
+        if demo then
+            demo.members[member.index].group = to
+        else
+            SetRaidSubgroup(member.index, to)
+        end
+        count[member.group] = count[member.group] - 1
+        count[to] = (count[to] or 0) + 1
+        member.group = to
+    end
+    for _, member in ipairs(list) do
+        local to = member.want
+        if to ~= member.group then
+            if (count[to] or 0) < GROUP_SIZE then
+                set(member, to)
+            else
+                for _, other in ipairs(list) do
+                    if other.group == to and other.want == member.group then
+                        if demo then
+                            demo.members[other.index].group = member.group
+                            demo.members[member.index].group = to
+                        else
+                            SwapRaidSubgroup(member.index, other.index)
+                        end
+                        other.group, member.group = member.group, to
+                        break
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- How many players the plan has in a group.
+local function picked(group)
+    local n = 0
+    for _, member in ipairs(current().members) do
+        if member.group == group then n = n + 1 end
+    end
+    return n
+end
+
+-- Two players change places in the plan. Returns true when it was done.
+function Raid.swap(a, b)
+    local first, second = onRoster(a), onRoster(b)
+    if not first or not second or first == second then return false end
+    if first.group == second.group then return false end
+    first.group, second.group = second.group, first.group
+    Raid.dropPreview()
+    follow({first.name, second.name})
+    return true
+end
+
+-- A player moves to another group in the plan, if it has a place open.
+-- Returns true when it was done.
+function Raid.move(name, group)
+    local member = onRoster(name)
+    if not member or member.group == group then return false end
+    if picked(group) >= GROUP_SIZE then
+        say("group " .. group .. " is full: press a player in it to have " ..
+                "the two change places.")
+        return false
+    end
+    member.group = group
+    Raid.dropPreview()
+    follow({member.name})
+    return true
+end
+
+-- A press on a player's line. A left press picks the player up, puts them
+-- down again, or has them change places with the one held. A right press
+-- invites someone who is not here; with shift it opens a whisper.
+function Raid.press(name, pressed, shift)
+    local member = onRoster(name)
+    if not member then return end
+    if pressed == "RightButton" then
+        if shift then
+            Raid.whisper(member.name)
+        else
+            local missing = Raid.compare()
+            for _, absent in ipairs(missing) do
+                if key(absent) == key(name) then
+                    Raid.inviteOne(member.name)
+                end
+            end
+        end
+        return
+    end
+    if not held then
+        held = member.name
+    elseif key(held) == key(name) then
+        held = nil
+    else
+        Raid.swap(held, member.name)
+        held = nil
+    end
+end
+
+-- A press on a group's name: the player held moves into it.
+function Raid.pressGroup(group)
+    if not held then return end
+    if Raid.move(held, group) or onRoster(held).group == group then
+        held = nil
+    end
+end
+
 -- Moves raid members into the groups picked on the website, in two steps:
 -- the first time it only lists the moves (in the window, and in chat unless
 -- `quiet`), and asked again it makes them. Anyone can see the list; only
@@ -545,6 +697,7 @@ function Raid.demo()
         end
     end
     demo = {roster = roster, members = members}
+    Raid.putDown()
     Raid.dropPreview()
     say("demo raid on: made-up players, and nothing real is invited or " ..
             "moved. Clear, or loading a roster, ends it.")
@@ -552,6 +705,7 @@ function Raid.demo()
 end
 
 function Raid.clear()
+    Raid.putDown()
     if demo then
         demo = nil
         Raid.dropPreview()
@@ -645,6 +799,9 @@ local function playerLine(parent)
     line:SetSize(COLUMN - 4, LINE)
     line.background = line:CreateTexture(nil, "BACKGROUND")
     line.background:SetAllPoints(line)
+    -- Shown over the background while this player is picked up.
+    line.mark = line:CreateTexture(nil, "BORDER")
+    line.mark:SetAllPoints(line)
     line.icon = line:CreateTexture(nil, "ARTWORK")
     line.icon:SetSize(ICON, ICON)
     line.icon:SetPoint("LEFT", 1, 0)
@@ -658,13 +815,10 @@ local function playerLine(parent)
         line:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     end
     line:SetScript("OnClick", function(self, pressed)
-        local player = self.player
-        if not player or player.state ~= "absent" then return end
-        if pressed == "RightButton" then
-            Raid.whisper(player.name)
-        else
-            Raid.inviteOne(player.name)
-        end
+        if not self.player then return end
+        Raid.press(self.player.name, pressed,
+                   IsShiftKeyDown and IsShiftKeyDown() and true or false)
+        Raid.refresh()
     end)
     line:SetScript("OnEnter", function(self)
         local player = self.player
@@ -673,14 +827,17 @@ local function playerLine(parent)
         GameTooltip:AddLine(player.name)
         if player.state == "absent" then
             GameTooltip:AddLine("Not in the group.", 1, 1, 1)
-            GameTooltip:AddLine("Click to invite. Right-click to whisper.",
-                                0.6, 0.6, 0.6)
+            GameTooltip:AddLine("Right-click to invite.", 0.6, 0.6, 0.6)
         elseif player.state == "moved" then
             GameTooltip:AddLine("In group " .. player.now ..
                                     "; picked for another.", 1, 1, 1)
         else
             GameTooltip:AddLine("Here.", 1, 1, 1)
         end
+        GameTooltip:AddLine("Click to pick up, then click a player to " ..
+                                "change places or a group's name to move.",
+                            0.6, 0.6, 0.6)
+        GameTooltip:AddLine("Shift-right-click to whisper.", 0.6, 0.6, 0.6)
         GameTooltip:Show()
     end)
     line:SetScript("OnLeave", function()
@@ -815,14 +972,26 @@ local function draw(f)
     for g, group in ipairs(panel and panel.groups or {}) do
         local column, rowIndex = (g - 1) % COLUMNS, math.floor((g - 1) / COLUMNS)
         local x, y = 12 + column * COLUMN, -(PANEL_TOP + rowIndex * BLOCK)
+        -- A group's name is pressed to move the held player into it.
         local heading = f.headings[g]
         if not heading then
-            heading = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            heading = CreateFrame("Button", nil, f)
+            heading:SetSize(COLUMN - 4, LINE)
+            heading.text = heading:CreateFontString(nil, "OVERLAY",
+                                                    "GameFontNormal")
+            heading.text:SetPoint("LEFT")
+            heading:SetScript("OnClick", function(self)
+                Raid.pressGroup(self.group)
+                Raid.refresh()
+            end)
             f.headings[g] = heading
         end
+        heading.group = group.number
         heading:ClearAllPoints()
         heading:SetPoint("TOPLEFT", x, y)
-        heading:SetText("Group " .. group.number)
+        heading.text:SetText("Group " .. group.number ..
+                                 (Raid.held() and #group.players < GROUP_SIZE and
+                                     "  (move here)" or ""))
         heading:Show()
         for i, player in ipairs(group.players) do
             used = used + 1
@@ -845,6 +1014,12 @@ local function draw(f)
                 line.background:Show()
             else
                 line.background:Hide()
+            end
+            if Raid.held() and key(Raid.held()) == key(player.name) then
+                fill(line.mark, 0.3, 0.6, 1, 0.5)
+                line.mark:Show()
+            else
+                line.mark:Hide()
             end
             line:Show()
         end
@@ -875,10 +1050,14 @@ local function draw(f)
                   table.concat(panel.extra, ", ")) or "")
     under(f.moves, Raid.previewText())
 
-    f.hint:SetText(panel and
-                       "Amber: in the wrong group. Grey: not here (click " ..
-                       "to invite, right-click to whisper)." or
-                       "Paste the roster string from the website, then Load.")
+    f.hint:SetText(not panel and
+                       "Paste the roster string from the website, then Load." or
+                       (Raid.held() and
+                           ("Moving " .. Raid.held() ..
+                               ": click a player to change places, or a " ..
+                               "group's name to move there.") or
+                           ("Amber: wrong group. Grey: not here (right-click " ..
+                               "invites). Click a player to move them.")))
     f.groups:SetText(Raid.preview and "Move" or "Groups")
     f:SetHeight(bottom + 44)
 end

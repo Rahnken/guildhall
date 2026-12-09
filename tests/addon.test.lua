@@ -518,7 +518,7 @@ do
   for _, w in ipairs(made) do if w.name == "MankriksFluffersRaid" then f = w end end
   assert(f, "the window was made")
   assert(f.status.value == "Barrow Deeps: 4 players, 3 here.")
-  assert(#f.headings == 2 and f.headings[2].value == "Group 2" and #f.lines == 4)
+  assert(#f.headings == 2 and f.headings[2].text.value == "Group 2" and #f.lines == 4)
   assert(f.lines[1].text.value == "Rahn Ken (g2)" and f.lines[1].background.shown and f.lines[1].background.fill[2] == 0.65, "amber behind the wrong group")
   assert(f.lines[1].text.color[1] == 0.78 and f.lines[1].icon.texture:find("UI-LFG-ICON-ROLES", 1, true) and f.lines[1].icon.coords[1] == 0 and f.lines[1].icon.coords[3] == 67 / 256, "a warrior's colour from the raid, the tank's part of the role picture")
   assert(f.lines[2].text.value == "Hamuul" and f.lines[2].background.shown == false and f.lines[2].text.color[2] == 0.49, "nothing behind someone in place; a druid's colour from the guild roster")
@@ -530,11 +530,14 @@ do
   assert(f.extra.value == "Here but not on the roster: Stranger, S2, S3, S4" and f.moves.shown == false)
   assert(f.groups.value == "Groups")
   local small = f.height
-  -- A press on the grey name invites; on a name that is here, nothing.
+  -- A right press on someone not here invites them; on someone who is here, nothing. With shift it whispers.
   invited = {}
-  f.lines[4].scripts.OnClick(f.lines[4], "LeftButton"); f.lines[2].scripts.OnClick(f.lines[2], "LeftButton")
+  f.lines[4].scripts.OnClick(f.lines[4], "RightButton"); f.lines[2].scripts.OnClick(f.lines[2], "RightButton")
   assert(#invited == 1 and invited[1] == "Pug-Otherrealm")
-  told = nil; f.lines[4].scripts.OnClick(f.lines[4], "RightButton"); assert(told == "Pug-Otherrealm")
+  local shift = true
+  function IsShiftKeyDown() return shift end
+  told = nil; f.lines[4].scripts.OnClick(f.lines[4], "RightButton"); assert(told == "Pug-Otherrealm" and #invited == 1)
+  shift = false
   f.lines[1].scripts.OnEnter(f.lines[1]); f.lines[1].scripts.OnLeave(f.lines[1])
   -- Groups in the window: lists the moves there, the button turns to Move, and Move makes them.
   moves = {}
@@ -543,6 +546,47 @@ do
   assert(f.height > small, "the window grows to show the moves")
   f.groups.scripts.OnClick(f.groups)
   assert(#moves == 1 and f.groups.value == "Groups" and f.moves.shown == false and f.lines[1].text.value == "Rahn Ken" and f.lines[1].background.shown == false)
+  -- Changing the plan in the window. Everyone is in place: Rahn Ken and Hamuul in 1, Jaina in 2.
+  -- A press picks a player up (marked, and the hint says so); a second press on them puts them down.
+  moves = {}
+  f.lines[1].scripts.OnClick(f.lines[1], "LeftButton")
+  assert(R.held() == "Rahn Ken" and f.lines[1].mark.shown and f.hint.value:find("Moving Rahn Ken", 1, true))
+  assert(f.headings[2].text.value == "Group 2  (move here)" and f.headings[1].text.value == "Group 1  (move here)")
+  f.lines[1].scripts.OnClick(f.lines[1], "LeftButton")
+  assert(R.held() == nil and f.lines[1].mark.shown == false and #moves == 0 and f.headings[2].text.value == "Group 2")
+  -- Picked up, then a press on a player in another group: the two change places, in the plan and in the raid.
+  f.lines[1].scripts.OnClick(f.lines[1], "LeftButton"); f.lines[3].scripts.OnClick(f.lines[3], "LeftButton")
+  assert(R.held() == nil and g.raid.members[1].group == 2 and g.raid.members[3].group == 1, "the plan has them changed over")
+  assert(#moves == 2 and raid[1][2] == 2 and raid[3][2] == 1, "and so does the raid: " .. table.concat(moves, "; "))
+  assert(R.panel().groups[1].players[2].name == "Jaina" and R.panel().groups[1].players[2].state == "here" and #R.plan() == 0, "nobody is left in the wrong group")
+  -- Picked up, then a press on a group's name: moved into it.
+  for i, line in ipairs(f.lines) do if line.player.name == "Jaina" then line.scripts.OnClick(line, "LeftButton") end end
+  f.headings[2].scripts.OnClick(f.headings[2])
+  assert(R.held() == nil and g.raid.members[3].group == 2 and raid[3][2] == 2 and #moves == 3)
+  -- Someone not here can be moved in the plan too; nothing is done in the raid.
+  R.press("Pug-Otherrealm", "LeftButton"); R.pressGroup(1)
+  assert(g.raid.members[4].group == 1 and #moves == 3 and R.held() == nil)
+  -- A full group is not moved into; the player stays held, to press someone in it instead.
+  slash("raid MF1~8~Big~Rahn Ken=T1~A=D1~B=D1~C=D1~D=D1~E=D2")
+  R.press("E", "LeftButton"); R.pressGroup(1)
+  assert(g.raid.members[6].group == 2 and R.held() == "E", "group 1 is full")
+  R.press("A", "LeftButton")
+  assert(g.raid.members[6].group == 1 and g.raid.members[2].group == 2 and R.held() == nil)
+  -- Someone who is not the leader changes the plan only.
+  function UnitIsGroupLeader() return false end
+  slash("raid MF1~7~Barrow Deeps~Rahn Ken=T1~Hamuul=H1~Jaina=D2~Pug-Otherrealm=D2")
+  raid[1][2] = 1; raid[3][2] = 2; moves = {}
+  R.swap("Rahn Ken", "Jaina")
+  assert(#moves == 0 and g.raid.members[1].group == 2 and R.panel().groups[2].players[1].name == "Rahn Ken" and R.panel().groups[2].players[1].state == "moved")
+  function UnitIsGroupLeader() return true end
+  R.swap("Rahn Ken", "Jaina")
+  -- In the demo, moving touches only the made-up raid.
+  slash("raid demo"); moves = {}
+  R.press("Aldwin", "LeftButton"); R.press("Fennick", "LeftButton")
+  local d = R.panel()
+  assert(d.groups[2].players[1].name == "Fennick" or d.groups[1].players[1].name == "Bramble")
+  assert(#moves == 0 and #R.plan() == 6, "the two tanks changed places; the six still out of place are as they were")
+  slash("raid clear")
   -- Clearing empties the panel.
   slash("raid clear")
   assert(f.lines[1].shown == false and f.headings[1].shown == false and f.status.value == "No roster loaded.")

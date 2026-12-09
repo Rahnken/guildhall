@@ -350,7 +350,7 @@ function UnitName(unit)
 end
 function IsInRaid() return raid ~= nil end
 function GetNumGroupMembers() return raid and #raid or (#party + 1) end
-function GetRaidRosterInfo(i) local m = raid[i]; if m then return m[1], 0, m[2] end end
+function GetRaidRosterInfo(i) local m = raid[i]; if m then return m[1], 0, m[2], 60, "Class", m[3] end end
 function InviteUnit(name) invited[#invited + 1] = name end
 function ConvertToRaid() converted = converted + 1 end
 function UnitIsGroupLeader() return true end
@@ -378,14 +378,221 @@ slash("raid MF1~7~Barrow Deeps~Rahn Ken=T1~Hamuul=H1~Jaina=D2~Pug-Otherrealm=D2"
 raid = { {"Rahn Ken", 2}, {"Hamuul-Testrealm", 1}, {"Jaina", 1}, {"Stranger", 1}, {"S2", 1}, {"S3", 1}, {"S4", 1} }
 fire("GROUP_ROSTER_UPDATE")
 assert(g.raids[7].seen["Jaina"] and g.raids[7].seen["Stranger"] and g.raids[7].at == now, "raid members noted as they join")
+-- The panel: who is here, who is in the wrong group, who is not here, and who is extra.
+local panel = R.panel()
+assert(#panel.groups == 2 and panel.groups[1].number == 1 and panel.here == 3 and panel.total == 4)
+assert(panel.groups[1].players[1].name == "Rahn Ken" and panel.groups[1].players[1].state == "moved" and panel.groups[1].players[1].now == 2)
+assert(panel.groups[1].players[2].state == "here", "a realm suffix does not hide someone who is here")
+assert(panel.groups[2].players[1].state == "moved" and panel.groups[2].players[2].state == "absent")
+assert(table.concat(panel.extra, ",") == "Stranger,S2,S3,S4", "extras: " .. table.concat(panel.extra, ","))
+assert(R.lineText(panel.groups[1].players[1]) == "Rahn Ken (g2)" and R.lineText(panel.groups[2].players[2]) == "Pug-Otherrealm")
+-- Classes, for the colour of a name: the guild roster knows Hamuul and Jaina; a guest who is not here has none.
+assert(panel.groups[1].players[2].class == "DRUID" and panel.groups[2].players[1].class == "MAGE" and panel.groups[2].players[2].class == nil)
+assert(R.classColor("MAGE") == 0.25 and R.classColor(nil) == 1 and R.classColor("NONSENSE") == 1)
+RAID_CLASS_COLORS = { MAGE = { r = 0.1, g = 0.2, b = 0.3 } }
+assert(R.classColor("MAGE") == 0.1 and R.classColor("DRUID") == 1, "the game's own colours come first")
+RAID_CLASS_COLORS = nil
+-- Groups: the first press only lists the moves; the second makes them.
+local plan = R.plan()
+assert(#plan == 1 and plan.stuck == 0 and R.planLines(plan)[1] == "Rahn Ken: group 2 to group 1, changing places with Jaina", R.planLines(plan)[1])
+slash("raid groups"); assert(#moves == 0 and R.preview and #R.preview == 1, "the first press moves nobody")
+assert(R.previewText():find("Rahn Ken: group 2 to group 1", 1, true))
+-- Someone moves before the second press: the list is stale, so it is listed again, not acted on.
+raid[4][2] = 3; fire("GROUP_ROSTER_UPDATE")
+assert(R.preview and #moves == 0, "a change that leaves the plan as it was keeps it")
+raid[3][2] = 3; fire("GROUP_ROSTER_UPDATE")
+assert(R.preview == nil, "a plan the raid no longer calls for is dropped")
+raid[3][2] = 1
+slash("raid groups"); assert(#moves == 0, "listed again after the change")
+function UnitIsGroupLeader() return false end
+slash("raid groups"); assert(#moves == 0, "only the leader or an assistant makes the moves")
+function UnitIsGroupLeader() return true end
 slash("raid groups")
 assert(moves[1] == "swap Rahn Ken Jaina" and #moves == 1, "full group entered by swapping: " .. table.concat(moves, "; "))
-assert(raid[1][2] == 1 and raid[3][2] == 2)
-slash("raid groups"); assert(#moves == 1, "a second press moves nobody")
+assert(raid[1][2] == 1 and raid[3][2] == 2 and R.preview == nil)
+slash("raid groups"); slash("raid groups"); assert(#moves == 1, "with everyone in place, pressing again moves nobody")
+assert(R.panel().groups[1].players[1].state == "here")
 missing, extra = R.compare()
 assert(#missing == 1 and missing[1] == "Pug-Otherrealm" and #extra == 4, "missing and extras")
 assert(R.summary() == "Barrow Deeps: 4 players, 3 here.")
+-- A press on a grey name invites that player; a right press opens a whisper to them.
+invited = {}
+local told
+function ChatFrame_SendTell(name) told = name end
+R.inviteOne("Pug-Otherrealm"); R.inviteOne("Rahn Ken"); R.whisper("Pug-Otherrealm")
+assert(#invited == 1 and invited[1] == "Pug-Otherrealm" and told == "Pug-Otherrealm", "one invite, never myself")
 slash("raid")                         -- no window on this fake client: says so, no error
+
+-- A 40-player raid in which everyone stands one group along from where they were picked:
+-- every group is full, so the only way in is to change places, and nobody is moved twice
+-- more than they need to be. The plan is checked by carrying it out.
+do
+  local parts, keep = {"MF1", "9", "Forty"}, raid
+  raid = {}
+  for i = 1, 40 do
+    local picked = math.floor((i - 1) / 5) + 1
+    parts[#parts + 1] = "P" .. i .. "=D" .. picked
+    raid[i] = {"P" .. i, picked % 8 + 1}
+  end
+  slash("raid " .. table.concat(parts, "~"))
+  local p = R.panel()
+  assert(#p.groups == 8 and p.here == 40 and #p.extra == 0 and p.groups[8].players[5].state == "moved")
+  local forty = R.plan()
+  assert(forty.stuck == 0 and #forty > 0 and #forty <= 40, "plans " .. #forty .. " moves, " .. forty.stuck .. " stuck")
+  assert(R.previewText() == "", "nothing is listed until Groups is pressed")
+  moves = {}
+  slash("raid groups"); assert(#moves == 0 and #R.preview == #forty)
+  assert(R.previewText():find("and " .. (#forty - 10) .. " more", 1, true), "a long list is cut short in the window")
+  slash("raid groups"); assert(#moves == #forty)
+  for i = 1, 40 do assert(raid[i][2] == math.floor((i - 1) / 5) + 1, "P" .. i .. " ended in group " .. raid[i][2]) end
+  local count = {}
+  for i = 1, 40 do count[raid[i][2]] = (count[raid[i][2]] or 0) + 1 end
+  for group = 1, 8 do assert(count[group] == 5) end
+  assert(#R.plan() == 0 and R.plan().stuck == 0)
+  -- A full group of strangers cannot be entered: said, not looped on.
+  raid = { {"P1", 2}, {"X1", 1}, {"X2", 1}, {"X3", 1}, {"X4", 1}, {"P2", 1} }
+  for i = 3, 5 do raid[#raid + 1] = {"P" .. i, 1} end
+  -- Group 1 holds X1-X4 and P2-P5, more than five on this fake; P1 changes places with a stranger.
+  local squeezed = R.plan()
+  assert(#squeezed == 1 and squeezed[1].with == "X1" and squeezed.stuck == 0)
+  raid = { {"P1", 2}, {"P2", 1}, {"P3", 1}, {"P4", 1}, {"P5", 1}, {"P6", 1} }
+  local full = R.plan()
+  assert(#full == 1 and full[1].name == "P1" and full[1].with == "P6", "P6 belongs in group 2, so the two change places")
+  raid = keep
+  slash("raid MF1~7~Barrow Deeps~Rahn Ken=T1~Hamuul=H1~Jaina=D2~Pug-Otherrealm=D2")
+end
+
+-- The demo: a made-up raid to look at alone. Every state shows, Groups lists and "makes"
+-- its moves on the made-up raid only, and nothing real is invited, moved or noted.
+do
+  local keep = raid
+  raid = nil
+  moves, invited = {}, {}
+  local before = g.raids[7].at
+  slash("raid demo")
+  local p = R.panel()
+  local states = {here = 0, moved = 0, absent = 0}
+  for _, group in ipairs(p.groups) do for _, player in ipairs(group.players) do states[player.state] = states[player.state] + 1 end end
+  assert(#p.groups == 8 and states.here == 28 and states.moved == 6 and states.absent == 6 and #p.extra == 2, states.here .. " here, " .. states.moved .. " moved, " .. states.absent .. " absent")
+  assert(R.summary() == "Demo raid (made up): 40 players, 34 here.")
+  slash("raid invite"); R.inviteOne("Corvane"); R.whisper("Corvane")
+  slash("raid groups"); assert(R.preview and #R.preview > 0)
+  slash("raid groups")
+  local after = R.panel()
+  for _, group in ipairs(after.groups) do for _, player in ipairs(group.players) do assert(player.state ~= "moved", player.name .. " is still in the wrong group") end end
+  assert(#moves == 0 and #invited == 0, "the demo touches nothing real")
+  fire("GROUP_ROSTER_UPDATE"); assert(g.raids[7].at == before and g.raids[0] == nil, "the demo notes nobody as having come")
+  slash("raid clear")
+  assert(g.raid.id == 7 and R.panel().total == 4, "ending the demo brings the loaded roster back")
+  raid = keep
+end
+
+-- The window itself, on a stand-in client where every frame takes any call: drawing a
+-- roster must not fail, and the lines must carry what the panel says.
+do
+  local keep, made = CreateFrame, {}
+  local function widget(kind)
+    local w = { kind = kind, scripts = {}, shown = true }
+    return setmetatable(w, { __index = function(_, method)
+      if method == "SetScript" then return function(self, name, fn) self.scripts[name] = fn end end
+      if method == "SetText" then return function(self, text) self.value = text end end
+      if method == "GetText" then return function(self) return self.value or "" end end
+      if method == "SetTextColor" then return function(self, r, gr, b) self.color = {r, gr, b} end end
+      if method == "SetHeight" then return function(self, h) self.height = h end end
+      if method == "Show" then return function(self) self.shown = true end end
+      if method == "Hide" then return function(self) self.shown = false end end
+      if method == "CreateFontString" then return function() return widget("FontString") end end
+      if method == "CreateTexture" then return function() return widget("Texture") end end
+      if method == "SetTexCoord" then return function(self, l, r, t, b) self.coords = {l, r, t, b} end end
+      if method == "SetTexture" then return function(self, path) self.texture = path end end
+      if method == "SetColorTexture" then return function(self, r, gr, b, a) self.fill = {r, gr, b, a} end end
+      if method:sub(1, 3) == "Get" then return function() return 0 end end
+      return function() end
+    end })
+  end
+  function CreateFrame(kind, name) local w = widget(kind); w.name = name; made[#made + 1] = w; return w end
+  GameTooltip = widget("Tooltip")
+  raid[3][2] = 1; raid[1][2] = 2; raid[1][3] = "WARRIOR"
+  slash("raid")
+  local f
+  for _, w in ipairs(made) do if w.name == "MankriksFluffersRaid" then f = w end end
+  assert(f, "the window was made")
+  assert(f.status.value == "Barrow Deeps: 4 players, 3 here.")
+  assert(#f.headings == 2 and f.headings[2].text.value == "Group 2" and #f.lines == 4)
+  assert(f.lines[1].text.value == "Rahn Ken (g2)" and f.lines[1].background.shown and f.lines[1].background.fill[2] == 0.65, "amber behind the wrong group")
+  assert(f.lines[1].text.color[1] == 0.78 and f.lines[1].icon.texture:find("UI-LFG-ICON-ROLES", 1, true) and f.lines[1].icon.coords[1] == 0 and f.lines[1].icon.coords[3] == 67 / 256, "a warrior's colour from the raid, the tank's part of the role picture")
+  assert(f.lines[2].text.value == "Hamuul" and f.lines[2].background.shown == false and f.lines[2].text.color[2] == 0.49, "nothing behind someone in place; a druid's colour from the guild roster")
+  assert(f.lines[2].icon.coords[3] == 0 and f.lines[3].icon.coords[3] == 67 / 256 and f.lines[3].icon.coords[1] == 67 / 256, "healer top right of the four, damage under it")
+  function GetTexCoordsForRole(role) return role == "TANK" and 0.5 or 0.6, 0.7, 0.8, 0.9 end
+  assert(R.roleCoords("tank") == 0.5 and R.roleCoords("damage") == 0.6, "the game's own places come first when it gives them")
+  GetTexCoordsForRole = nil
+  assert(f.lines[4].text.value == "Pug-Otherrealm" and f.lines[4].background.fill[1] == 0.5 and f.lines[4].text.color[1] == 1, "grey behind someone not here; white for an unknown class")
+  assert(f.extra.value == "Here but not on the roster: Stranger, S2, S3, S4" and f.moves.shown == false)
+  assert(f.groups.value == "Groups")
+  local small = f.height
+  -- A right press on someone not here invites them; on someone who is here, nothing. With shift it whispers.
+  invited = {}
+  f.lines[4].scripts.OnClick(f.lines[4], "RightButton"); f.lines[2].scripts.OnClick(f.lines[2], "RightButton")
+  assert(#invited == 1 and invited[1] == "Pug-Otherrealm")
+  local shift = true
+  function IsShiftKeyDown() return shift end
+  told = nil; f.lines[4].scripts.OnClick(f.lines[4], "RightButton"); assert(told == "Pug-Otherrealm" and #invited == 1)
+  shift = false
+  f.lines[1].scripts.OnEnter(f.lines[1]); f.lines[1].scripts.OnLeave(f.lines[1])
+  -- Groups in the window: lists the moves there, the button turns to Move, and Move makes them.
+  moves = {}
+  f.groups.scripts.OnClick(f.groups)
+  assert(#moves == 0 and f.groups.value == "Move" and f.moves.shown and f.moves.value:find("Rahn Ken: group 2 to group 1", 1, true))
+  assert(f.height > small, "the window grows to show the moves")
+  f.groups.scripts.OnClick(f.groups)
+  assert(#moves == 1 and f.groups.value == "Groups" and f.moves.shown == false and f.lines[1].text.value == "Rahn Ken" and f.lines[1].background.shown == false)
+  -- Changing the plan in the window. Everyone is in place: Rahn Ken and Hamuul in 1, Jaina in 2.
+  -- A press picks a player up (marked, and the hint says so); a second press on them puts them down.
+  moves = {}
+  f.lines[1].scripts.OnClick(f.lines[1], "LeftButton")
+  assert(R.held() == "Rahn Ken" and f.lines[1].mark.shown and f.hint.value:find("Moving Rahn Ken", 1, true))
+  assert(f.headings[2].text.value == "Group 2  (move here)" and f.headings[1].text.value == "Group 1  (move here)")
+  f.lines[1].scripts.OnClick(f.lines[1], "LeftButton")
+  assert(R.held() == nil and f.lines[1].mark.shown == false and #moves == 0 and f.headings[2].text.value == "Group 2")
+  -- Picked up, then a press on a player in another group: the two change places, in the plan and in the raid.
+  f.lines[1].scripts.OnClick(f.lines[1], "LeftButton"); f.lines[3].scripts.OnClick(f.lines[3], "LeftButton")
+  assert(R.held() == nil and g.raid.members[1].group == 2 and g.raid.members[3].group == 1, "the plan has them changed over")
+  assert(#moves == 2 and raid[1][2] == 2 and raid[3][2] == 1, "and so does the raid: " .. table.concat(moves, "; "))
+  assert(R.panel().groups[1].players[2].name == "Jaina" and R.panel().groups[1].players[2].state == "here" and #R.plan() == 0, "nobody is left in the wrong group")
+  -- Picked up, then a press on a group's name: moved into it.
+  for i, line in ipairs(f.lines) do if line.player.name == "Jaina" then line.scripts.OnClick(line, "LeftButton") end end
+  f.headings[2].scripts.OnClick(f.headings[2])
+  assert(R.held() == nil and g.raid.members[3].group == 2 and raid[3][2] == 2 and #moves == 3)
+  -- Someone not here can be moved in the plan too; nothing is done in the raid.
+  R.press("Pug-Otherrealm", "LeftButton"); R.pressGroup(1)
+  assert(g.raid.members[4].group == 1 and #moves == 3 and R.held() == nil)
+  -- A full group is not moved into; the player stays held, to press someone in it instead.
+  slash("raid MF1~8~Big~Rahn Ken=T1~A=D1~B=D1~C=D1~D=D1~E=D2")
+  R.press("E", "LeftButton"); R.pressGroup(1)
+  assert(g.raid.members[6].group == 2 and R.held() == "E", "group 1 is full")
+  R.press("A", "LeftButton")
+  assert(g.raid.members[6].group == 1 and g.raid.members[2].group == 2 and R.held() == nil)
+  -- Someone who is not the leader changes the plan only.
+  function UnitIsGroupLeader() return false end
+  slash("raid MF1~7~Barrow Deeps~Rahn Ken=T1~Hamuul=H1~Jaina=D2~Pug-Otherrealm=D2")
+  raid[1][2] = 1; raid[3][2] = 2; moves = {}
+  R.swap("Rahn Ken", "Jaina")
+  assert(#moves == 0 and g.raid.members[1].group == 2 and R.panel().groups[2].players[1].name == "Rahn Ken" and R.panel().groups[2].players[1].state == "moved")
+  function UnitIsGroupLeader() return true end
+  R.swap("Rahn Ken", "Jaina")
+  -- In the demo, moving touches only the made-up raid.
+  slash("raid demo"); moves = {}
+  R.press("Aldwin", "LeftButton"); R.press("Fennick", "LeftButton")
+  local d = R.panel()
+  assert(d.groups[2].players[1].name == "Fennick" or d.groups[1].players[1].name == "Bramble")
+  assert(#moves == 0 and #R.plan() == 6, "the two tanks changed places; the six still out of place are as they were")
+  slash("raid clear")
+  -- Clearing empties the panel.
+  slash("raid clear")
+  assert(f.lines[1].shown == false and f.headings[1].shown == false and f.status.value == "No roster loaded.")
+  slash("raid MF1~7~Barrow Deeps~Rahn Ken=T1~Hamuul=H1~Jaina=D2~Pug-Otherrealm=D2")
+  CreateFrame = keep
+end
 slash("raid clear"); assert(g.raid == nil and g.raids[7] ~= nil, "clearing keeps who came")
 
 -- Guild sharing between copies of the addon (Share.lua).

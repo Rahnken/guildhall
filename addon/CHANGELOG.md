@@ -1,5 +1,14 @@
 # Mankrik's Fluffers Guildhall: what changed
 
+## 0.9.0 - 2026-12-10
+
+- The raid window (`/gh raid`) draws the loaded roster as its groups. Each player has a role icon and their name in their class colour. A player in the wrong group is on amber, with the group they are in; one who is not in the raid is on grey. Anyone here who is not on the roster is listed underneath.
+- Change the groups in the window: click a player to pick them up, then click another player to have the two change places, or a group's name to move them into it. If they are in the raid they are moved in game at once. The change stays in the game; the website keeps the groups it was given.
+- Right-click a player on grey to invite them. Shift-right-click any player to open a whisper to them.
+- "Groups" now lists the moves it would make first, and makes them when pressed again. `/gh raid groups` does the same in chat. Anyone can see the list; only the raid leader or an assistant can make the moves.
+- `/gh raid demo` shows the window with a made-up raid of 40, to see how it works without a group. Nothing real is invited or moved; Clear ends it.
+- The "Missing" button is gone, since the window shows who is missing. `/gh raid missing` still prints it in chat.
+
 ## 0.8.1 - 2026-12-10
 
 - Saves the guild's message of the day with the roster, for the website's front page.

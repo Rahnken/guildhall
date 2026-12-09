@@ -248,7 +248,11 @@ function Home() {
                 {overview.nextEvent.reply ? (
                   (REPLY[overview.nextEvent.reply] ?? '')
                 ) : (
-                  <Link to="/events" className="text-sky-300 hover:underline">
+                  <Link
+                    to="/events/$id"
+                    params={{ id: String(overview.nextEvent.id) }}
+                    className="text-sky-300 hover:underline"
+                  >
                     Say if you are coming
                   </Link>
                 )}

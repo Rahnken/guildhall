@@ -102,6 +102,7 @@ export const getOverview = createServerFn({ method: 'GET' }).handler(
       /** The next thing planned, if anything is. */
       nextEvent: next
         ? {
+            id: next.id,
             title: next.title,
             startsAt: next.startsAt,
             going: next.signups.filter((s) => s.reply === 'going').length,

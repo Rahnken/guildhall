@@ -253,7 +253,7 @@ export function raidPost(event: Raid, open: boolean) {
     embeds: [
       {
         title: `${event.title} · ${raidSize(event)} players`.slice(0, 250),
-        url: `${config.publicUrl}/events`,
+        url: `${config.publicUrl}/events/${event.id}`,
         description,
         color: event.cancelled ? 0x57534e : 0xf59e0b,
         fields,
@@ -277,7 +277,7 @@ export function raidPost(event: Raid, open: boolean) {
                   type: 2,
                   style: 5,
                   label: 'Open on the site',
-                  url: `${config.publicUrl}/events`,
+                  url: `${config.publicUrl}/events/${event.id}`,
                 },
               ],
             },

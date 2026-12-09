@@ -22,36 +22,66 @@ local say = shared.say
 -- The game's guild profession list
 ---------------------------------------------------------------------------
 
--- Reads the whole list and saves it, but only a complete one: the website
--- takes a profession missing from a list as dropped. Offline members must be
--- showing, which the roster scan sees to before it calls this. Returns the
--- number of entries saved, or nil when nothing was.
-function shared.scanGuildProfessions()
-    if type(GetNumGuildTradeSkill) ~= "function" or
-        type(GetGuildTradeSkillInfo) ~= "function" then return nil end
-    local guild = shared.guildRecord()
-    if not guild then return nil end
+-- In the Forever client the list is whole as soon as offline members are
+-- shown and its headers are opened. In case another client takes a moment
+-- over it, a read that is short of what the headers say is tried again, on
+-- the game's own update events and once a second, for this long.
+local WAIT_SECONDS = 10
 
-    -- A collapsed header hides its members. Open them all for the read and
-    -- close them again after, so the client is left as it was found.
-    local collapsed = {}
+-- The read in progress: { done, deadline, opened, hidOffline }, or nil.
+local waiting
+-- Why the last read was not saved, for /gh scan and /gh status.
+local problem
+
+-- Opens every collapsed header, noting which in `opened` so they can be
+-- closed again and the client left as it was found.
+local function openHeaders(opened)
+    if type(ExpandGuildTradeSkillHeader) ~= "function" then return end
+    local ids = {}
     for i = 1, GetNumGuildTradeSkill() or 0 do
         local id, isCollapsed, _, header = GetGuildTradeSkillInfo(i)
         if type(header) == "string" and header ~= "" and isCollapsed then
-            collapsed[#collapsed + 1] = id
+            ids[#ids + 1] = id
         end
     end
-    if #collapsed > 0 and type(ExpandGuildTradeSkillHeader) ~= "function" then
-        return nil
+    for _, id in ipairs(ids) do
+        opened[id] = true
+        ExpandGuildTradeSkillHeader(id)
     end
-    for _, id in ipairs(collapsed) do ExpandGuildTradeSkillHeader(id) end
+end
 
-    -- A header row names a profession and says how many characters have it;
-    -- the rows under it are those characters.
-    local listed, members, complete = {}, {}, true
-    local current, expected, got
+local function closeHeaders(opened)
+    if type(CollapseGuildTradeSkillHeader) ~= "function" then return end
+    for id in pairs(opened) do CollapseGuildTradeSkillHeader(id) end
+end
+
+-- The list only names offline members while the roster is showing them.
+-- The roster scan cannot be relied on for that: the Forever client hands it
+-- the whole roster either way, so it never has to switch them on. Returns
+-- true when this switched them on, and so has to switch them off again.
+local function showOffline()
+    if type(GetGuildRosterShowOffline) ~= "function" or
+        type(SetGuildRosterShowOffline) ~= "function" then return false end
+    if GetGuildRosterShowOffline() then return false end
+    SetGuildRosterShowOffline(true)
+    return true
+end
+
+local function putBack(opened, hidOffline)
+    closeHeaders(opened)
+    if hidOffline then SetGuildRosterShowOffline(false) end
+end
+
+-- One look at the list. A header row names a profession and says how many
+-- characters have it; the rows under it are those characters. Returns the
+-- professions listed and the members, or nil and what was short.
+local function read()
+    local listed, members = {}, {}
+    local current, expected, got, short
     local function close()
-        if current and got ~= expected then complete = false end
+        if current and got ~= expected and not short then
+            short = current .. " lists " .. expected .. ", " .. got .. " shown"
+        end
     end
     for i = 1, GetNumGuildTradeSkill() or 0 do
         local _, _, _, header, _, _, players, name, fullName, _, _, _, skill =
@@ -78,12 +108,21 @@ function shared.scanGuildProfessions()
         end
     end
     close()
+    if short then return nil, short end
+    if #listed == 0 then return nil, "the game listed no professions" end
+    return listed, members
+end
 
-    if type(CollapseGuildTradeSkillHeader) == "function" then
-        for _, id in ipairs(collapsed) do CollapseGuildTradeSkillHeader(id) end
+-- Reads the list and saves it when it is complete: the website takes a
+-- profession missing from a list as dropped, so a short one is never saved.
+-- Returns the number of entries saved, or nil.
+local function attempt(guild)
+    local listed, members = read()
+    if not listed then
+        problem = members
+        return nil
     end
-    if not complete or #listed == 0 then return nil end
-
+    problem = nil
     guild.professions = {
         at = time(),
         by = shared.unitName("player"),
@@ -91,6 +130,64 @@ function shared.scanGuildProfessions()
         members = members
     }
     return #members
+end
+
+local function finish(saved)
+    local was = waiting
+    waiting = nil
+    if was then
+        putBack(was.opened, was.hidOffline)
+        was.done(saved, problem)
+    end
+end
+
+-- Another look while a read is in progress; gives up once it has waited
+-- long enough.
+local function retry()
+    if not waiting then return end
+    local guild = shared.guildRecord()
+    if not guild then return finish(nil) end
+    openHeaders(waiting.opened)
+    local saved = attempt(guild)
+    if saved or time() >= waiting.deadline then finish(saved) end
+end
+shared.retryGuildProfessions = retry
+
+local function tick()
+    retry()
+    if waiting then C_Timer.After(1, tick) end
+end
+
+-- Saves every guild character's professions, showing offline members for
+-- the read and putting that back after. Calls `done` when it has ended: with
+-- the number of entries saved, or with nil and why not.
+function shared.scanGuildProfessions(done)
+    done = done or function() end
+    -- Asked again while still waiting: one more look, and the first caller
+    -- hears how it ends.
+    if waiting then return retry() end
+    local guild = shared.guildRecord()
+    if not guild or type(GetNumGuildTradeSkill) ~= "function" or
+        type(GetGuildTradeSkillInfo) ~= "function" then return done(nil) end
+
+    local hidOffline = showOffline()
+    local opened = {}
+    openHeaders(opened)
+    local saved = attempt(guild)
+    -- Without a timer there is no telling when to give up waiting.
+    if saved or not (C_Timer and C_Timer.After) then
+        putBack(opened, hidOffline)
+        return done(saved, problem)
+    end
+    waiting = {
+        done = done,
+        deadline = time() + WAIT_SECONDS,
+        opened = opened,
+        hidOffline = hidOffline
+    }
+    -- Asks the game for the list afresh, where the client has the call.
+    if type(QueryGuildRecipes) == "function" then pcall(QueryGuildRecipes) end
+    C_Timer.After(1, tick)
 end
 
 ---------------------------------------------------------------------------
@@ -253,6 +350,8 @@ function shared.guildProfessionStatus(ago)
     end
     say("guild professions " ..
             (scan and ("saved " .. ago(scan.at) .. " (" .. #scan.members ..
-                " entries)") or "not saved yet") .. "; recipes heard from " ..
-            heard .. " character(s) with OneForAll.")
+                " entries)") or "not saved yet") ..
+            (problem and (", last try: " .. problem) or "") ..
+            "; recipes heard from " .. heard ..
+            " character(s) with OneForAll.")
 end

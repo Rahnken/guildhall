@@ -160,7 +160,7 @@ git push origin addon-v0.7.0
 
 Install it with `npm run addon:install`, or copy the `addon/MankriksFluffers` folder into the game's `Interface/AddOns`. Set `WOW_FOREVER_DIR` in `.env.local` if the game is not in the default location.
 
-The roster and bank capture have been confirmed working in the Forever client. The game's guild profession list was read by hand in the Forever client (370 rows for the guild, offline members included), and OneForAll's messages were read from its source and its saved file; the addon's own code for both, and the profession capture, have only been run against the fake client in `tests/addon.test.lua`.
+The roster and bank capture, the guild profession list (362 entries for 196 members on 2026-12-08) and the OneForAll listener have been confirmed working in the Forever client. The game's list covers Alchemy, Blacksmithing, Enchanting, Engineering, Herbalism, Leatherworking, Mining, Skinning and Tailoring; Cooking, First Aid and Fishing only come from a member's own file or OneForAll. The capture of a character's own professions has only been run against the fake client in `tests/addon.test.lua`.
 
 ## Uploading
 

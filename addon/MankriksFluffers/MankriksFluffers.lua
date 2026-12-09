@@ -222,17 +222,24 @@ local function scanRoster(force)
     guild.rosterAt = time()
     guild.rosterBy = playerName()
     lastScan = time()
-    -- Everyone's professions, while offline members are still showing.
-    local professions = shared.scanGuildProfessions and
-                            shared.scanGuildProfessions()
     if shared.pruneHeard then shared.pruneHeard() end
-    restoreOfflineSetting()
-    if announce then
-        announce = false
-        say("roster saved: " .. total .. " members" ..
-                (professions and
-                    (", " .. professions .. " profession entries") or "") ..
-                ".")
+    -- Everyone's professions next. That read wants offline members showing
+    -- too, so the setting is put back only once it has ended.
+    local function finish(professions, problem)
+        restoreOfflineSetting()
+        if announce then
+            announce = false
+            say("roster saved: " .. total .. " members" ..
+                    (professions and
+                        (", " .. professions .. " profession entries.") or
+                        (". Guild professions not saved" ..
+                            (problem and (": " .. problem) or "") .. ".")))
+        end
+    end
+    if shared.scanGuildProfessions then
+        shared.scanGuildProfessions(finish)
+    else
+        finish()
     end
 end
 
@@ -647,7 +654,7 @@ for _, event in ipairs({
     "TRADE_SKILL_UPDATE", "TRADE_SKILL_LIST_UPDATE",
     "TRADE_SKILL_DATA_SOURCE_CHANGED", "NEW_RECIPE_LEARNED", "CRAFT_SHOW",
     "CRAFT_UPDATE", "GROUP_ROSTER_UPDATE", "RAID_ROSTER_UPDATE",
-    "CHAT_MSG_ADDON"
+    "CHAT_MSG_ADDON", "GUILD_TRADESKILL_UPDATE"
 }) do pcall(frame.RegisterEvent, frame, event) end
 
 frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
@@ -676,6 +683,9 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         scanSkills()
     elseif event == "GUILD_ROSTER_UPDATE" then
         scanRoster(false)
+    elseif event == "GUILD_TRADESKILL_UPDATE" then
+        -- The guild's profession list has changed: a read may be waiting.
+        if shared.retryGuildProfessions then shared.retryGuildProfessions() end
     elseif event == "CHAT_MSG_ADDON" then
         -- prefix, message, channel, sender
         if shared.addonMessage then

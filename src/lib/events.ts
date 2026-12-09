@@ -27,6 +27,16 @@ export const MAX_RAID_SIZE = 40
 /** How many character-and-role offers one reply can carry. */
 export const MAX_OFFERS = 5
 
+/** What stands where the time would, for an event with no date yet. */
+export const NO_DATE = 'Date to be decided'
+
+/**
+ * Whether an event started long enough ago (before `since`) that replies
+ * are no longer taken. One with no date yet never is.
+ */
+export const isOver = (event: { startsAt: Date | null }, since: Date) =>
+  event.startsAt !== null && event.startsAt < since
+
 export const raidSize = (setup: RaidSetup): number =>
   setup.tanks + setup.healers + setup.damage
 

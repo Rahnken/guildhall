@@ -85,7 +85,12 @@ const spot = (p: Place) =>
   `${mentionable(p.memberId) ? `<@${p.memberId}> · ` : ''}**${p.name}**, ${role(p.role)}, group ${p.group}`
 
 /** `at` is the start in Unix seconds; Discord shows it in each reader's zone. */
-const start = (at: number) => `<t:${at}:F> (<t:${at}:R>)`
+/** "It starts …", in each reader's own time zone; '' with no date yet. */
+const starts = (event: { startsAt: Date | null }, lead: string) => {
+  if (!event.startsAt) return ''
+  const at = Math.floor(event.startsAt.getTime() / 1000)
+  return `${lead} <t:${at}:F> (<t:${at}:R>)`
+}
 
 export type Notice = { content: string; users: Array<string> }
 
@@ -112,12 +117,12 @@ function messages(
 
 /** The roster is out: everyone picked, with their character, role and group. */
 export function publishedNotice(
-  event: { title: string; startsAt: Date },
+  event: { title: string; startsAt: Date | null },
   places: Array<Place>,
 ): Array<Notice> {
-  const at = Math.floor(event.startsAt.getTime() / 1000)
+  const when = starts(event, ' It starts')
   return messages(
-    `**The roster for ${event.title} is out.** It starts ${start(at)}.` +
+    `**The roster for ${event.title} is out.**${when && `${when}.`}` +
       (places.length === 0 ? '\nNobody is picked yet.' : ''),
     places.map((p) => [p, spot(p)]),
   )
@@ -125,7 +130,7 @@ export function publishedNotice(
 
 /** News for the players whose place changed; none when nothing did. */
 export function changedNotice(
-  event: { title: string; startsAt: Date },
+  event: { title: string; startsAt: Date | null },
   told: Array<Place>,
   now: Array<Place>,
 ): Array<Notice> {
@@ -142,9 +147,8 @@ export function changedNotice(
     ]),
   ]
   if (lines.length === 0) return []
-  const at = Math.floor(event.startsAt.getTime() / 1000)
   return messages(
-    `**Roster change for ${event.title}**, which starts ${start(at)}.`,
+    `**Roster change for ${event.title}**${starts(event, ', which starts')}.`,
     lines,
   )
 }

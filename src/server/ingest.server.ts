@@ -107,7 +107,9 @@ export async function ingest(
         // Kept, not deleted: a claim and its recipes survive a short
         // absence. Their places in events still to come open up at once.
         const gone = { character: { name: { in: out.left } } }
-        const ahead = { startsAt: { gt: new Date() } }
+        const ahead = {
+          OR: [{ startsAt: null }, { startsAt: { gt: new Date() } }],
+        }
         await tx.character.updateMany({
           where: { name: { in: out.left } },
           data: { leftAt: rosterAt, online: false },

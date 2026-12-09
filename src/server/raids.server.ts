@@ -8,7 +8,14 @@
  * channel nothing is sent, and a failed call never fails what caused it.
  */
 import { prisma } from '#/db'
-import { GROUP_SIZE, ROLES, postedInDiscord, raidSize } from '#/lib/events'
+import {
+  GROUP_SIZE,
+  NO_DATE,
+  ROLES,
+  isOver,
+  postedInDiscord,
+  raidSize,
+} from '#/lib/events'
 import {
   changedNotice,
   publishedNotice,
@@ -55,7 +62,7 @@ export async function answerEvent(
   // to know who is coming.
   if (raidSize(event) > 0 && answer.reply !== 'out' && offered.length === 0)
     throw new Refused('Pick a character and a role.')
-  if (event.startsAt < listedSince(new Date()))
+  if (isOver(event, listedSince(new Date())))
     throw new Refused('That event is over.')
   for (const offer of offered) {
     const character = characters.find((c) => c.id === offer.characterId)
@@ -280,7 +287,7 @@ function plainFields(event: Raid) {
 /** What an event's post says and offers; `open` is whether replies are still taken. */
 export function raidPost(event: Raid, open: boolean) {
   const raid = raidSize(event) > 0
-  const at = Math.floor(event.startsAt.getTime() / 1000)
+  const at = event.startsAt && Math.floor(event.startsAt.getTime() / 1000)
   const published = event.rosterPublishedAt !== null
   const offering = event.signups.filter((s) => s.offers.length > 0)
   const going = offering.filter((s) => s.reply === 'going')
@@ -340,7 +347,9 @@ export function raidPost(event: Raid, open: boolean) {
     return `${role.plural} ${have}/${event[role.count]}`
   }).join(' · ')
   const description = [
-    `<t:${at}:F> (<t:${at}:R>)`,
+    at
+      ? `<t:${at}:F> (<t:${at}:R>)`
+      : `**${NO_DATE}.** Reply if you are interested.`,
     event.cancelled ? '**Cancelled.**' : '',
     event.description.slice(0, 1000),
     event.minLevel > 0 ? `Level ${event.minLevel} and up.` : '',
@@ -429,7 +438,7 @@ async function sync(id: number): Promise<void> {
     await removeRaidPost(event)
     event.discordMessageId = ''
   }
-  const over = event.startsAt < listedSince(new Date())
+  const over = isOver(event, listedSince(new Date()))
   const body = raidPost(event, !over)
 
   if (event.discordMessageId) {
@@ -512,6 +521,25 @@ const mentions = (ids: Array<string | null | undefined>) =>
   [...new Set(ids)].filter((id): id is string => /^\d+$/.test(id ?? ''))
 
 /**
+ * An event that had no date has one now: tells everyone who said they were
+ * going or might, so interest turns into a plan.
+ */
+export async function announceDate(id: number): Promise<void> {
+  await syncRaidPost(id)
+  const event = await loadRaid(id)
+  if (!event?.startsAt || event.cancelled) return
+  const users = mentions(
+    event.signups.filter((s) => s.reply !== 'out').map((s) => s.memberId),
+  )
+  const at = Math.floor(event.startsAt.getTime() / 1000)
+  await say(
+    event,
+    `**${event.title}** has a date: <t:${at}:F> (<t:${at}:R>). Change your reply if you cannot make it. ${users.map((u) => `<@${u}>`).join(' ')}`.trim(),
+    { users },
+  )
+}
+
+/**
  * Tells everyone picked that the roster is out, a line each: their
  * character, role and group, and when it starts in their own time zone.
  */
@@ -586,6 +614,7 @@ export async function raidTick(now = new Date()): Promise<void> {
     for (const event of listed) {
       if (event.cancelled || event.reminderSentAt || !event.discordMessageId)
         continue
+      if (!event.startsAt) continue
       if (event.startsAt <= now || event.startsAt > until) continue
       // Claimed first, so a second look cannot send it twice.
       const { count } = await prisma.event.updateMany({
@@ -616,7 +645,7 @@ export async function raidTick(now = new Date()): Promise<void> {
       event.rosterPublishedAt &&
       event.rosterChangedAt &&
       event.rosterChangedAt <= quiet &&
-      event.startsAt > now
+      !(event.startsAt && event.startsAt <= now)
     )
       await announceRosterChanges(event.id)
 

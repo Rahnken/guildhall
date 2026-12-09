@@ -32,6 +32,7 @@ import {
   raidSettings,
   readChannel,
   removeRaidPost,
+  announceDate,
   syncRaidPost,
   withdrawAnswer,
 } from './raids.server'
@@ -129,9 +130,13 @@ export const saveEvent = createServerFn({ method: 'POST' })
       typeof d.description === 'string'
         ? d.description.trim().replace(/\r\n/g, '\n').slice(0, 1000)
         : ''
-    const startsAt = new Date(typeof d.startsAt === 'string' ? d.startsAt : '')
-    if (Number.isNaN(startsAt.getTime()))
-      throw new Error('Pick a date and time.')
+    // No date at all is an event to see who is interested first.
+    const startsAt =
+      d.startsAt == null
+        ? null
+        : new Date(typeof d.startsAt === 'string' ? d.startsAt : '')
+    if (startsAt && Number.isNaN(startsAt.getTime()))
+      throw new Error('Pick a date and time, or say it is not decided yet.')
     const timeZone = text(d.timeZone, 60)
     // No setup, or one with nobody in it, makes a plain event.
     const setup = readRaidSetup(record(d.raid))
@@ -145,7 +150,8 @@ export const saveEvent = createServerFn({ method: 'POST' })
       description,
       startsAt,
       timeZone: isTimeZone(timeZone) ? timeZone : 'UTC',
-      repeats: d.repeats === true,
+      // There is no "a week later" without a date.
+      repeats: d.repeats === true && startsAt !== null,
       postInDiscord: d.postInDiscord === true,
       postChannelId: readChannelId(d.postChannelId),
     }
@@ -161,7 +167,7 @@ export const saveEvent = createServerFn({ method: 'POST' })
     )
       throw new Error('Pick one of the channels on the Settings page.')
     if (id === null) {
-      if (fields.startsAt < new Date())
+      if (fields.startsAt && fields.startsAt < new Date())
         throw new Error('That time has already passed.')
       const event = await prisma.event.create({
         data: { ...fields, createdBy: viewer.name },
@@ -176,7 +182,7 @@ export const saveEvent = createServerFn({ method: 'POST' })
       data: {
         ...fields,
         // A new time gets its own reminder.
-        ...(before.startsAt.getTime() === fields.startsAt.getTime()
+        ...(before.startsAt?.getTime() === fields.startsAt?.getTime()
           ? {}
           : { reminderSentAt: null }),
       },
@@ -190,7 +196,9 @@ export const saveEvent = createServerFn({ method: 'POST' })
         where: { id },
         data: { rosterPublishedAt: null },
       })
-    void syncRaidPost(id)
+    // The date is decided: those who were interested are told.
+    if (before.startsAt === null && fields.startsAt) void announceDate(id)
+    else void syncRaidPost(id)
     return { id }
   })
 

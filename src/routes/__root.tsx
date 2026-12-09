@@ -90,7 +90,14 @@ function RootComponent() {
           <span className="ml-auto flex items-center gap-3 text-sm">
             {viewer ? (
               <>
-                <span className="text-stone-400">{viewer.name}</span>
+                <Link
+                  to="/characters"
+                  className={link}
+                  activeProps={activeLink}
+                  title="My characters"
+                >
+                  {viewer.name}
+                </Link>
                 <a href="/auth/logout" className={link}>
                   Sign out
                 </a>

@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 
+import { suggest } from '#/server/claimCommands.server'
 import { runCommand } from '#/server/commands.server'
 import { config } from '#/server/config.server'
 import { isFromDiscord } from '#/server/discord.server'
@@ -9,7 +10,10 @@ const PING = 1
 const COMMAND = 2
 /** A button or a menu on one of our messages. */
 const COMPONENT = 3
+/** A character name being typed into a command. */
+const AUTOCOMPLETE = 4
 const PONG = 1
+const SUGGESTIONS = 8
 const MESSAGE = 4
 /** Only the person who ran the command sees the reply. */
 const EPHEMERAL = 64
@@ -46,6 +50,13 @@ export const Route = createFileRoute('/api/discord/interactions')({
             console.error('Raid button failed', error)
             return reply('Something went wrong saving that.')
           }
+        }
+        if (interaction.type === AUTOCOMPLETE) {
+          const names = await suggest(interaction).catch(() => [])
+          return Response.json({
+            type: SUGGESTIONS,
+            data: { choices: names.map((name) => ({ name, value: name })) },
+          })
         }
         if (interaction.type !== COMMAND) return reply('I can’t do that yet.')
         try {

@@ -101,7 +101,7 @@ export async function pressRaidButton(interaction: Interaction) {
     if (characters.length === 0)
       return message(
         update,
-        `I don’t know which characters are yours yet. Sign in at ${config.publicUrl}, press “This is mine” on your characters on the Roster page, then press the button again.`,
+        'I don’t know which characters are yours yet. Type `/claim` and your character’s name, then press the button again.',
       )
     const allowed = characters.filter((c) => c.level >= event.minLevel)
     if (allowed.length === 0)

@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AddonRouteImport } from './routes/addon'
 import { Route as BankRouteImport } from './routes/bank'
+import { Route as CharactersRouteImport } from './routes/characters'
 import { Route as CraftingRouteImport } from './routes/crafting'
 import { Route as EventsRouteImport } from './routes/events'
 import { Route as RequestsRouteImport } from './routes/requests'
@@ -39,6 +40,11 @@ const AddonRoute = AddonRouteImport.update({
 const BankRoute = BankRouteImport.update({
   id: '/bank',
   path: '/bank',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CharactersRoute = CharactersRouteImport.update({
+  id: '/characters',
+  path: '/characters',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CraftingRoute = CraftingRouteImport.update({
@@ -111,6 +117,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/addon': typeof AddonRoute
   '/bank': typeof BankRoute
+  '/characters': typeof CharactersRoute
   '/crafting': typeof CraftingRoute
   '/events': typeof EventsRoute
   '/requests': typeof RequestsRoute
@@ -129,6 +136,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/addon': typeof AddonRoute
   '/bank': typeof BankRoute
+  '/characters': typeof CharactersRoute
   '/crafting': typeof CraftingRoute
   '/events': typeof EventsRoute
   '/requests': typeof RequestsRoute
@@ -148,6 +156,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/addon': typeof AddonRoute
   '/bank': typeof BankRoute
+  '/characters': typeof CharactersRoute
   '/crafting': typeof CraftingRoute
   '/events': typeof EventsRoute
   '/requests': typeof RequestsRoute
@@ -168,6 +177,7 @@ export interface FileRouteTypes {
     | '/'
     | '/addon'
     | '/bank'
+    | '/characters'
     | '/crafting'
     | '/events'
     | '/requests'
@@ -186,6 +196,7 @@ export interface FileRouteTypes {
     | '/'
     | '/addon'
     | '/bank'
+    | '/characters'
     | '/crafting'
     | '/events'
     | '/requests'
@@ -204,6 +215,7 @@ export interface FileRouteTypes {
     | '/'
     | '/addon'
     | '/bank'
+    | '/characters'
     | '/crafting'
     | '/events'
     | '/requests'
@@ -223,6 +235,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AddonRoute: typeof AddonRoute
   BankRoute: typeof BankRoute
+  CharactersRoute: typeof CharactersRoute
   CraftingRoute: typeof CraftingRoute
   EventsRoute: typeof EventsRoute
   RequestsRoute: typeof RequestsRoute
@@ -259,6 +272,13 @@ declare module '@tanstack/react-router' {
       path: '/bank'
       fullPath: '/bank'
       preLoaderRoute: typeof BankRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/characters': {
+      id: '/characters'
+      path: '/characters'
+      fullPath: '/characters'
+      preLoaderRoute: typeof CharactersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/crafting': {
@@ -359,6 +379,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AddonRoute: AddonRoute,
   BankRoute: BankRoute,
+  CharactersRoute: CharactersRoute,
   CraftingRoute: CraftingRoute,
   EventsRoute: EventsRoute,
   RequestsRoute: RequestsRoute,

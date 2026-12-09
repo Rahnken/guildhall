@@ -25,9 +25,9 @@ Only one person with the addon is needed. Everyone else just uses the site or Di
 | `/`                  | Anyone          | Public page: guild name, tagline, "Request to join" (your Discord invite) and sign in                    |
 | `/` (signed in)      | Members         | Member count, classes, highest levels                                                                    |
 | `/roster`            | Members         | Every character: level, class, rank, zone, last seen, public note. Search and sort                       |
-| `/roster`            | Members         | Say which characters are yours and which is your main; the rest show as its alts                         |
+| `/characters`        | Members         | Say which characters are yours and which is your main; officers remove a wrong claim                     |
 | `/crafting`          | Members         | Browse every recipe by profession: materials, what the bank has, who can make it                         |
-| `/crafting`          | Members         | Upload your own addon file so the site knows your professions and recipes                                |
+| `/characters`        | Members         | Upload your own addon file so the site knows your professions and recipes                                |
 | `/requests`          | Members         | Ask for something to be made; crafters take requests and mark them done                                  |
 | `/bank`              | Members         | Guild bank by tab, with search, and the bank's gold                                                      |
 | `/events`            | Members         | What is planned and when; reply going, maybe or can't, with the characters and roles you could bring     |
@@ -35,6 +35,7 @@ Only one person with the addon is needed. Everyone else just uses the site or Di
 | `/sync`              | Officers        | Upload the addon's saved file from the browser; recent upload history                                    |
 | `/settings`          | Officers        | Edit the guild name, description and Discord invite shown on the public page, and the raid templates     |
 | `/roster` in Discord | Server members  | Roster summary                                                                                           |
+| `/claim` in Discord  | Guild members   | Say a character is yours; also `/unclaim`, `/main`, `/characters`                                        |
 | `/who <name>`        | Server members  | Look up a character                                                                                      |
 | `/bank [item]`       | Server members  | Search the bank, or list its tabs                                                                        |
 | `/events` in Discord | Server members  | What is planned, when, and how many are coming in each role                                              |

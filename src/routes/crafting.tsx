@@ -1,9 +1,4 @@
-import {
-  Link,
-  createFileRoute,
-  redirect,
-  useRouter,
-} from '@tanstack/react-router'
+import { createFileRoute, redirect } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 
 import {
@@ -12,20 +7,14 @@ import {
   ErrorText,
   Input,
   Select,
-  Table,
   cx,
   useAction,
 } from '../components/ui'
-import { AddonNotice } from '../components/AddonNotice'
-import { craftingFromSavedVariables } from '../lib/crafting'
-import { savedAddonVersion } from '../lib/wow/addon'
-import { classColor, when } from '../lib/format'
+import { classColor } from '../lib/format'
 import {
   getCrafters,
-  getMyRecipes,
   getRecipe,
   getRecipeBook,
-  uploadCrafting,
 } from '../server/crafting.functions'
 import { createRequest, getMyCharacters } from '../server/requests.functions'
 
@@ -44,19 +33,17 @@ export const Route = createFileRoute('/crafting')({
   // Opening a recipe must not fetch the whole list again.
   loaderDeps: ({ search }) => ({ p: search.p }),
   loader: async ({ deps }) => {
-    const [book, crafters, mine, characters] = await Promise.all([
+    const [book, crafters, characters] = await Promise.all([
       getRecipeBook({ data: { profession: deps.p ?? '' } }),
       getCrafters(),
-      getMyRecipes(),
       getMyCharacters(),
     ])
-    return { book, crafters, mine, characters }
+    return { book, crafters, characters }
   },
   component: Crafting,
 })
 
 const ALL = 'All'
-const GATHERING = ['Fishing', 'Herbalism', 'Mining', 'Skinning']
 /** More rows than this and the list asks for a search instead. */
 const MAX_ROWS = 300
 
@@ -115,7 +102,7 @@ function Crafter(props: {
 }
 
 function Crafting() {
-  const { book, crafters, mine, characters } = Route.useLoaderData()
+  const { book, crafters, characters } = Route.useLoaderData()
   const { r: open } = Route.useSearch()
   const navigate = Route.useNavigate()
   const show = (next: Search) =>
@@ -148,7 +135,6 @@ function Crafting() {
         />
       </section>
       {gathering.length > 0 && <Gathering professions={gathering} />}
-      <Mine mine={mine} />
     </div>
   )
 }
@@ -843,137 +829,6 @@ function Gathering({ professions }: { professions: Crafters }) {
           </div>
         ))}
       </div>
-    </Card>
-  )
-}
-
-function Mine({ mine }: { mine: Awaited<ReturnType<typeof getMyRecipes>> }) {
-  const router = useRouter()
-  const officer = Route.useRouteContext().site.viewer?.officer === true
-  const { busy, error, run, setError } = useAction()
-  const [lines, setLines] = useState<Array<string>>([])
-  const [addon, setAddon] = useState<string | null>(null)
-
-  // The file is read in the browser; only the professions in it are sent.
-  const upload = (file: File) =>
-    run(async () => {
-      setLines([])
-      const text = await file.text()
-      setAddon(savedAddonVersion(text))
-      const crafting = craftingFromSavedVariables(text)
-      if (crafting.characters.length === 0) {
-        setError(
-          'No professions in that file. Log in with the addon on, open each profession, then /reload.',
-        )
-        return
-      }
-      const result = await uploadCrafting({ data: crafting })
-      setLines(result.lines)
-      await router.invalidate()
-    })
-
-  return (
-    <Card title="Your professions">
-      {mine.length > 0 && (
-        <div className="mb-4">
-          <Table head={['Character', 'Profession', 'Skill', 'Recipes', 'Seen']}>
-            {mine.map((p) => (
-              <tr key={`${p.character} ${p.profession}`}>
-                <td className="px-2 py-1.5 text-stone-200">{p.character}</td>
-                <td className="px-2 py-1.5 text-stone-300">{p.profession}</td>
-                <td className="px-2 py-1.5 text-stone-300">
-                  {p.skill > 0 ? p.skill : 'not known'}
-                  {p.maxSkill > 0 && ` / ${p.maxSkill}`}
-                </td>
-                <td className="px-2 py-1.5 text-stone-400">
-                  {p.recipes.length > 0 ? (
-                    <details>
-                      <summary className="cursor-pointer">
-                        {p.recipes.length}
-                      </summary>
-                      {p.recipes.join(', ')}
-                    </details>
-                  ) : GATHERING.includes(p.profession) ? (
-                    ''
-                  ) : (
-                    'open it in game to save them'
-                  )}
-                </td>
-                <td className="px-2 py-1.5 text-stone-400">
-                  {when(p.scannedAt)}
-                </td>
-              </tr>
-            ))}
-          </Table>
-        </div>
-      )}
-      <p className="mb-2 text-sm text-stone-300">
-        The Mankrik’s Fluffers Guildhall addon reads what your characters can
-        make, so nobody has to type it in:
-      </p>
-      <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm text-stone-300">
-        <li>
-          <Link
-            to="/addon"
-            className="font-medium text-sky-300 hover:underline"
-          >
-            Get the addon
-          </Link>
-          : the Addon page has the download and how to install it. You only do
-          this once, and again when the site says there is a new version.
-        </li>
-        <li>
-          In game, with the addon on, open each profession window once on each
-          character.
-        </li>
-        <li>
-          Type <code className="text-sky-300">/reload</code> (or log out) so the
-          game saves the addon’s data.
-        </li>
-        <li>
-          Choose{' '}
-          <code className="text-sky-300">
-            WTF/Account/&lt;account&gt;/SavedVariables/MankriksFluffers.lua
-          </code>{' '}
-          from your game folder. Characters in it that nobody has claimed become
-          yours.
-        </li>
-      </ol>
-      <input
-        type="file"
-        accept=".lua"
-        disabled={busy}
-        onChange={(e) => {
-          const file = e.target.files?.[0]
-          if (file) void upload(file)
-          e.target.value = ''
-        }}
-        className="text-sm text-stone-300 file:mr-3 file:rounded file:border-0 file:bg-sky-500 file:px-3 file:py-1.5 file:font-medium file:text-(--on-sky)"
-      />
-      <p className="mt-2 text-xs text-stone-500">
-        This sends your professions and nothing else in the file. The guild
-        roster and bank are sent by officers
-        {officer ? (
-          <>
-            {' '}
-            on the{' '}
-            <Link to="/sync" className="text-sky-300 hover:underline">
-              Sync
-            </Link>{' '}
-            page, where one upload sends both.
-          </>
-        ) : (
-          '.'
-        )}
-      </p>
-      {busy && <p className="mt-2 text-sm text-stone-400">Uploading…</p>}
-      {lines.map((line) => (
-        <p key={line} className="mt-2 text-sm text-emerald-300">
-          {line}
-        </p>
-      ))}
-      <AddonNotice saved={addon} />
-      <ErrorText error={error} />
     </Card>
   )
 }

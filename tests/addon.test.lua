@@ -200,8 +200,11 @@ tradeLag = true; g.professions.at = 1
 now = now + 400; fire("GUILD_ROSTER_UPDATE"); fire("GUILD_ROSTER_UPDATE")
 runTimers(); assert(showOffline == true and #timers == 1, "looks again once a second")
 now = now + 11; runTimers()
-assert(g.professions.at == 1 and showOffline == false and #timers == 0 and GetNumGuildTradeSkill() == 3, "gives up after ten seconds")
-tradeLag = false; C_Timer = nil
+assert(g.professions.at == 1 and showOffline == false and #timers == 1 and GetNumGuildTradeSkill() == 3, "gives up after ten seconds, with one timer left: a later try")
+-- That later try saves it once the game has the whole list.
+tradeLag = false; now = now + 30; runTimers()
+assert(g.professions.at == now and showOffline == false and #timers == 0, "tried again later, and saved")
+C_Timer = nil
 -- Recipes heard from OneForAll users in the guild.
 assert(prefixes.OFAPR, "asks the game for OneForAll's guild messages")
 local function enc(n) local d, s = "0123456789abcdefghijklmnopqrstuvwxyz", "" repeat s = d:sub(n % 36 + 1, n % 36 + 1) .. s; n = math.floor(n / 36) until n == 0 return s end

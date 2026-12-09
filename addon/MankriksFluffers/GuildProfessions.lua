@@ -134,12 +134,25 @@ local function attempt(guild)
     return #members
 end
 
+-- Just after login the game can hold a short list for longer than a read
+-- waits. A read that gave up is tried again later, this many times.
+local LATER_SECONDS = 30
+local laterLeft = 2
+
 local function finish(saved)
     local was = waiting
     waiting = nil
     if was then
         putBack(was.opened, was.hidOffline)
         was.done(saved, problem)
+    end
+    if saved then
+        laterLeft = 2
+    elseif was and laterLeft > 0 then
+        laterLeft = laterLeft - 1
+        C_Timer.After(LATER_SECONDS, function()
+            if not waiting then shared.scanGuildProfessions() end
+        end)
     end
 end
 
@@ -370,7 +383,8 @@ function shared.guildProfessionStatus(ago)
     say("guild professions " ..
             (scan and ("saved " .. ago(scan.at) .. " (" .. #scan.members ..
                 " entries)") or "not saved yet") ..
-            (problem and (", last try: " .. problem) or "") ..
+            (problem and (", a later read came up short (" .. problem ..
+                ") and will be tried again") or "") ..
             "; heard from " .. ours .. " character(s) with this addon and " ..
             theirs .. " with OneForAll.")
 end

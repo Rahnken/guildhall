@@ -34,7 +34,16 @@ local forcedOffline, previousOffline = false, nil
 -- Set by /gh scan so the next saved roster is reported in chat.
 local announce = false
 
-local function say(text) print(PREFIX .. text) end
+-- Lines are printed to chat, except while /gh status gathers them for its
+-- window.
+local gathered
+local function say(text)
+    if gathered then
+        gathered[#gathered + 1] = text
+    else
+        print(PREFIX .. text)
+    end
+end
 
 local function ago(stamp)
     if not stamp then return "never" end
@@ -617,7 +626,75 @@ local function tabardColors()
     return tabard
 end
 
-local function status()
+-- The window /gh status shows its lines in, so they are not lost in a busy
+-- chat tab. Made when first needed.
+local statusWindow
+local function buildStatusWindow()
+    local f = CreateFrame("Frame", "MankriksFluffersStatus", UIParent,
+                          BackdropTemplateMixin and "BackdropTemplate" or nil)
+    f:SetSize(540, 200)
+    f:SetPoint("CENTER", 0, 80)
+    f:SetFrameStrata("DIALOG")
+    if f.SetBackdrop then
+        f:SetBackdrop({
+            bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            edgeSize = 16,
+            insets = {left = 4, right = 4, top = 4, bottom = 4}
+        })
+    end
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("TOPLEFT", 14, -12)
+    title:SetText("Mankrik's Fluffers Guildhall")
+    f.text = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.text:SetPoint("TOPLEFT", 14, -34)
+    f.text:SetWidth(512)
+    f.text:SetJustifyH("LEFT")
+    f.text:SetJustifyV("TOP")
+    if f.text.SetSpacing then f.text:SetSpacing(4) end
+    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    close:SetPoint("TOPRIGHT", -2, -2)
+    -- Escape closes it, as it does the game's own windows.
+    if type(UISpecialFrames) == "table" then
+        table.insert(UISpecialFrames, "MankriksFluffersStatus")
+    end
+    return f
+end
+
+-- Shows the lines in the window; false when this client cannot make one.
+local function showStatus(lines)
+    if not statusWindow then
+        local ok, made = pcall(buildStatusWindow)
+        if not ok or not made or not made.text then return false end
+        statusWindow = made
+    end
+    statusWindow.text:SetText(table.concat(lines, "\n\n"))
+    statusWindow:SetHeight((statusWindow.text:GetStringHeight() or 140) + 52)
+    statusWindow:Show()
+    return true
+end
+
+local statusLines
+
+-- /gh status: in a window, or in chat with "/gh status chat" (and on a
+-- client that cannot make the window).
+local function status(inChat)
+    gathered = {}
+    local ok, problem = pcall(statusLines)
+    local lines = gathered
+    gathered = nil
+    if not ok then say("status failed: " .. tostring(problem)) end
+    if inChat or not showStatus(lines) then
+        for _, line in ipairs(lines) do say(line) end
+    end
+end
+
+statusLines = function()
     local guild = guildRecord()
     if not guild then
         say("this character is not in a guild.")
@@ -759,9 +836,10 @@ SlashCmdList["MANKRIKSFLUFFERS"] = function(msg)
             shared.raid.command((msg or ""):match("^%s*%S+%s*(.*)$"))
         end
     elseif command == "" or command == "status" then
-        status()
+        status((msg or ""):lower():find("chat", 1, true) ~= nil)
     else
-        say("/gh status shows what is saved; /gh scan saves the roster now; " ..
+        say("/gh status shows what is saved (/gh status chat prints it); " ..
+                "/gh scan saves the roster now; " ..
                 "/gh sync reloads the interface so the game saves it; " ..
                 "/gh who <recipe> finds a guildmate who can make it; " ..
                 "/gh share off stops telling the guild your professions; " ..

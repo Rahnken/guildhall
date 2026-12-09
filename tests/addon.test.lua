@@ -350,7 +350,7 @@ function UnitName(unit)
 end
 function IsInRaid() return raid ~= nil end
 function GetNumGroupMembers() return raid and #raid or (#party + 1) end
-function GetRaidRosterInfo(i) local m = raid[i]; if m then return m[1], 0, m[2] end end
+function GetRaidRosterInfo(i) local m = raid[i]; if m then return m[1], 0, m[2], 60, "Class", m[3] end end
 function InviteUnit(name) invited[#invited + 1] = name end
 function ConvertToRaid() converted = converted + 1 end
 function UnitIsGroupLeader() return true end
@@ -385,7 +385,13 @@ assert(panel.groups[1].players[1].name == "Rahn Ken" and panel.groups[1].players
 assert(panel.groups[1].players[2].state == "here", "a realm suffix does not hide someone who is here")
 assert(panel.groups[2].players[1].state == "moved" and panel.groups[2].players[2].state == "absent")
 assert(table.concat(panel.extra, ",") == "Stranger,S2,S3,S4", "extras: " .. table.concat(panel.extra, ","))
-assert(R.lineText(panel.groups[1].players[1]) == "T  Rahn Ken (g2)" and R.lineText(panel.groups[2].players[2]) == "D  Pug-Otherrealm")
+assert(R.lineText(panel.groups[1].players[1]) == "Rahn Ken (g2)" and R.lineText(panel.groups[2].players[2]) == "Pug-Otherrealm")
+-- Classes, for the colour of a name: the guild roster knows Hamuul and Jaina; a guest who is not here has none.
+assert(panel.groups[1].players[2].class == "DRUID" and panel.groups[2].players[1].class == "MAGE" and panel.groups[2].players[2].class == nil)
+assert(R.classColor("MAGE") == 0.25 and R.classColor(nil) == 1 and R.classColor("NONSENSE") == 1)
+RAID_CLASS_COLORS = { MAGE = { r = 0.1, g = 0.2, b = 0.3 } }
+assert(R.classColor("MAGE") == 0.1 and R.classColor("DRUID") == 1, "the game's own colours come first")
+RAID_CLASS_COLORS = nil
 -- Groups: the first press only lists the moves; the second makes them.
 local plan = R.plan()
 assert(#plan == 1 and plan.stuck == 0 and R.planLines(plan)[1] == "Rahn Ken: group 2 to group 1, changing places with Jaina", R.planLines(plan)[1])
@@ -496,22 +502,27 @@ do
       if method == "Show" then return function(self) self.shown = true end end
       if method == "Hide" then return function(self) self.shown = false end end
       if method == "CreateFontString" then return function() return widget("FontString") end end
+      if method == "CreateTexture" then return function() return widget("Texture") end end
+      if method == "SetTexture" then return function(self, path) self.texture = path end end
+      if method == "SetColorTexture" then return function(self, r, gr, b, a) self.fill = {r, gr, b, a} end end
       if method:sub(1, 3) == "Get" then return function() return 0 end end
       return function() end
     end })
   end
   function CreateFrame(kind, name) local w = widget(kind); w.name = name; made[#made + 1] = w; return w end
   GameTooltip = widget("Tooltip")
-  raid[3][2] = 1; raid[1][2] = 2
+  raid[3][2] = 1; raid[1][2] = 2; raid[1][3] = "WARRIOR"
   slash("raid")
   local f
   for _, w in ipairs(made) do if w.name == "MankriksFluffersRaid" then f = w end end
   assert(f, "the window was made")
   assert(f.status.value == "Barrow Deeps: 4 players, 3 here.")
   assert(#f.headings == 2 and f.headings[2].value == "Group 2" and #f.lines == 4)
-  assert(f.lines[1].text.value == "T  Rahn Ken (g2)" and f.lines[1].text.color[1] == 1, "amber for the wrong group")
-  assert(f.lines[2].text.value == "H  Hamuul" and f.lines[2].text.color[2] == 0.9, "green for here")
-  assert(f.lines[4].text.value == "D  Pug-Otherrealm" and f.lines[4].text.color[1] == 0.55, "grey for not here")
+  assert(f.lines[1].text.value == "Rahn Ken (g2)" and f.lines[1].background.shown and f.lines[1].background.fill[2] == 0.65, "amber behind the wrong group")
+  assert(f.lines[1].text.color[1] == 0.78 and f.lines[1].icon.texture:find("Ability_Defend"), "a warrior's colour from the raid, a tank's icon")
+  assert(f.lines[2].text.value == "Hamuul" and f.lines[2].background.shown == false and f.lines[2].text.color[2] == 0.49, "nothing behind someone in place; a druid's colour from the guild roster")
+  assert(f.lines[2].icon.texture:find("Spell_Holy_Heal") and f.lines[3].icon.texture:find("INV_Sword"))
+  assert(f.lines[4].text.value == "Pug-Otherrealm" and f.lines[4].background.fill[1] == 0.5 and f.lines[4].text.color[1] == 1, "grey behind someone not here; white for an unknown class")
   assert(f.extra.value == "Here but not on the roster: Stranger, S2, S3, S4" and f.moves.shown == false)
   assert(f.groups.value == "Groups")
   local small = f.height
@@ -527,7 +538,7 @@ do
   assert(#moves == 0 and f.groups.value == "Move" and f.moves.shown and f.moves.value:find("Rahn Ken: group 2 to group 1", 1, true))
   assert(f.height > small, "the window grows to show the moves")
   f.groups.scripts.OnClick(f.groups)
-  assert(#moves == 1 and f.groups.value == "Groups" and f.moves.shown == false and f.lines[1].text.value == "T  Rahn Ken")
+  assert(#moves == 1 and f.groups.value == "Groups" and f.moves.shown == false and f.lines[1].text.value == "Rahn Ken" and f.lines[1].background.shown == false)
   -- Clearing empties the panel.
   slash("raid clear")
   assert(f.lines[1].shown == false and f.headings[1].shown == false and f.status.value == "No roster loaded.")

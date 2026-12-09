@@ -8,8 +8,9 @@
 -- which is: format, the event's number, its name, then each player with a
 -- role (T, H or D) and a group.
 --
--- With a roster loaded the window draws its groups, each player coloured by
--- whether they are here, here in the wrong group, or not here. There are
+-- With a roster loaded the window draws its groups, each player with a role
+-- icon and their name in their class's colour, on amber when they are here
+-- in the wrong group and on grey when they are not here. There are
 -- three things to do, each only when asked:
 --   invite    invites everyone on the roster who is not in the group
 --   groups    lists the moves that would put raid members into the groups
@@ -83,15 +84,25 @@ local function groupMembers()
     local list = {}
     if demo then
         for i, member in ipairs(demo.members) do
-            list[i] = {name = member.name, index = i, group = member.group}
+            list[i] = {
+                name = member.name,
+                index = i,
+                group = member.group,
+                class = member.class
+            }
         end
         return list
     end
     if inRaid() then
         for i = 1, (GetNumGroupMembers and GetNumGroupMembers() or 0) do
-            local name, _, subgroup = GetRaidRosterInfo(i)
+            local name, _, subgroup, _, _, class = GetRaidRosterInfo(i)
             if type(name) == "string" and name ~= "" then
-                list[#list + 1] = {name = name, index = i, group = subgroup or 1}
+                list[#list + 1] = {
+                    name = name,
+                    index = i,
+                    group = subgroup or 1,
+                    class = class
+                }
             end
         end
         return list
@@ -250,8 +261,18 @@ function Raid.panel()
     local roster = current()
     if not roster then return nil end
     local raid, members = inRaid(), groupMembers()
-    local at = {}
-    for _, member in ipairs(members) do at[key(member.name)] = member.group end
+    -- A player's class, for the colour of their name: from the raid when
+    -- they are in it, else from the saved guild roster. A guest who is not
+    -- here has none.
+    local at, class = {}, {}
+    local guild = shared.guildRecord()
+    for _, member in ipairs(guild and guild.roster or {}) do
+        if member.class ~= "" then class[key(member.name)] = member.class end
+    end
+    for _, member in ipairs(members) do
+        at[key(member.name)] = member.group
+        if member.class then class[key(member.name)] = member.class end
+    end
     local groups, byNumber, wanted, here = {}, {}, {}, 0
     for _, member in ipairs(roster.members) do
         local now = at[key(member.name)]
@@ -270,6 +291,7 @@ function Raid.panel()
         group.players[#group.players + 1] = {
             name = member.name,
             role = member.role,
+            class = demo and member.class or class[key(member.name)],
             state = state,
             now = now
         }
@@ -482,6 +504,12 @@ local DEMO_NAMES = {
     "Kelda", "Linden", "Morwen", "Nettle"
 }
 
+local DEMO_CLASSES = {
+    tank = {"WARRIOR", "DRUID"},
+    healer = {"PRIEST", "SHAMAN", "DRUID", "PALADIN"},
+    damage = {"MAGE", "ROGUE", "HUNTER", "WARLOCK", "WARRIOR", "SHAMAN"}
+}
+
 -- Starts the demo: forty made-up players in eight groups, six of them not
 -- here, six in the group after the one they were picked for, and two
 -- strangers, so every state and a list of moves can be seen without a raid.
@@ -492,15 +520,18 @@ function Raid.demo()
     for i, name in ipairs(DEMO_NAMES) do
         local group, place = math.floor((i - 1) / GROUP_SIZE) + 1,
                              (i - 1) % GROUP_SIZE
+        local role = (place == 0 and group <= 2) and "tank" or
+                         (place == 4 and "healer" or "damage")
+        local class = DEMO_CLASSES[role][(i - 1) % #DEMO_CLASSES[role] + 1]
         roster.members[i] = {
             name = name,
-            role = (place == 0 and group <= 2) and "tank" or
-                (place == 4 and "healer" or "damage"),
+            role = role,
+            class = class,
             group = group
         }
         if i % 7 ~= 3 then
             local now = (i % 7 == 5) and (group % 8 + 1) or group
-            members[#members + 1] = {name = name, group = now}
+            members[#members + 1] = {name = name, group = now, class = class}
             count[now] = (count[now] or 0) + 1
         end
     end
@@ -559,22 +590,55 @@ local PANEL_TOP = 96
 -- counted. All of them are listed in chat by /gh raid groups.
 local PREVIEW_LINES = 10
 
-local ROLE_LETTER = {tank = "T", healer = "H", damage = "D"}
--- Green, amber and grey: here, here in the wrong group, not here.
-local COLORS = {
-    here = {0.35, 0.9, 0.45},
-    moved = {1, 0.75, 0.2},
-    absent = {0.55, 0.55, 0.55}
+-- A role's icon: ones every version of the game has had.
+local ROLE_ICONS = {
+    tank = "Interface\\Icons\\Ability_Defend",
+    healer = "Interface\\Icons\\Spell_Holy_Heal",
+    damage = "Interface\\Icons\\INV_Sword_04"
 }
+local ICON = 12
+-- What is behind a player's line: amber in the wrong group, grey when not
+-- here, nothing when here and in place.
+local BACKGROUNDS = {moved = {1, 0.65, 0.1, 0.4}, absent = {0.5, 0.5, 0.5, 0.4}}
+-- The game's class colours, for clients that do not hand them out.
+local CLASS_COLORS = {
+    WARRIOR = {0.78, 0.61, 0.43},
+    PALADIN = {0.96, 0.55, 0.73},
+    HUNTER = {0.67, 0.83, 0.45},
+    ROGUE = {1, 0.96, 0.41},
+    PRIEST = {1, 1, 1},
+    SHAMAN = {0, 0.44, 0.87},
+    MAGE = {0.25, 0.78, 0.92},
+    WARLOCK = {0.53, 0.53, 0.93},
+    DRUID = {1, 0.49, 0.04}
+}
+
+-- The colour for a name: its class's, or white when the class is not known.
+function Raid.classColor(class)
+    local color = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+    if color and color.r then return color.r, color.g, color.b end
+    local own = class and CLASS_COLORS[class]
+    if own then return own[1], own[2], own[3] end
+    return 1, 1, 1
+end
 
 -- One player's line in the window. A grey one invites on a press and opens
 -- a whisper on a right press.
 local function playerLine(parent)
     local line = CreateFrame("Button", nil, parent)
-    line:SetSize(COLUMN, LINE)
+    line:SetSize(COLUMN - 4, LINE)
+    line.background = line:CreateTexture(nil, "BACKGROUND")
+    line.background:SetAllPoints(line)
+    line.icon = line:CreateTexture(nil, "ARTWORK")
+    line.icon:SetSize(ICON, ICON)
+    line.icon:SetPoint("LEFT", 1, 0)
+    -- Without the icon's own border, which is most of it at this size.
+    if line.icon.SetTexCoord then
+        line.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    end
     line.text = line:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    line.text:SetPoint("LEFT")
-    line.text:SetWidth(COLUMN)
+    line.text:SetPoint("LEFT", ICON + 4, 0)
+    line.text:SetWidth(COLUMN - ICON - 10)
     line.text:SetJustifyH("LEFT")
     if line.text.SetWordWrap then line.text:SetWordWrap(false) end
     if line.RegisterForClicks then
@@ -612,11 +676,21 @@ local function playerLine(parent)
     return line
 end
 
--- What a player's line says: role letter, name, and for someone in the
--- wrong group the one they are in now.
+-- What a player's line says beside the role icon: their name, and for
+-- someone in the wrong group the one they are in now.
 function Raid.lineText(player)
-    return (ROLE_LETTER[player.role] or "?") .. "  " .. player.name ..
+    return player.name ..
                (player.state == "moved" and (" (g" .. player.now .. ")") or "")
+end
+
+-- Fills a texture with one colour, whichever way this client does that.
+local function fill(texture, r, g, b, a)
+    if texture.SetColorTexture then
+        texture:SetColorTexture(r, g, b, a)
+    else
+        texture:SetTexture("Interface\\Buttons\\WHITE8X8")
+        texture:SetVertexColor(r, g, b, a)
+    end
 end
 
 local function build()
@@ -748,8 +822,15 @@ local function draw(f)
             line:ClearAllPoints()
             line:SetPoint("TOPLEFT", x, y - i * LINE)
             line.text:SetText(Raid.lineText(player))
-            local color = COLORS[player.state]
-            line.text:SetTextColor(color[1], color[2], color[3])
+            line.text:SetTextColor(Raid.classColor(player.class))
+            line.icon:SetTexture(ROLE_ICONS[player.role])
+            local behind = BACKGROUNDS[player.state]
+            if behind then
+                fill(line.background, behind[1], behind[2], behind[3], behind[4])
+                line.background:Show()
+            else
+                line.background:Hide()
+            end
             line:Show()
         end
         bottom = PANEL_TOP + (rowIndex + 1) * BLOCK
@@ -780,8 +861,8 @@ local function draw(f)
     under(f.moves, Raid.previewText())
 
     f.hint:SetText(panel and
-                       "Green: here. Amber: wrong group. Grey: not here " ..
-                       "(click to invite, right-click to whisper)." or
+                       "Amber: in the wrong group. Grey: not here (click " ..
+                       "to invite, right-click to whisper)." or
                        "Paste the roster string from the website, then Load.")
     f.groups:SetText(Raid.preview and "Move" or "Groups")
     f:SetHeight(bottom + 44)

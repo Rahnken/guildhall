@@ -12,9 +12,17 @@ const redirectTo = (location: string) =>
 export const Route = createFileRoute('/auth/discord')({
   server: {
     handlers: {
-      GET: () => {
+      GET: ({ request }) => {
         if (config.devLogin) {
-          startSession({ id: 'dev', name: 'Dev officer', officer: true })
+          // The sign-in buttons offer both: ?as=member is someone who is not
+          // an officer, to see the site as most of the guild does.
+          const member =
+            new URL(request.url).searchParams.get('as') === 'member'
+          startSession(
+            member
+              ? { id: 'dev-member', name: 'Dev member', officer: false }
+              : { id: 'dev', name: 'Dev officer', officer: true },
+          )
           return redirectTo('/')
         }
         // Sent to Discord and checked on the way back, so a sign-in can only

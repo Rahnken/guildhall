@@ -22,6 +22,8 @@ export const getSite = createServerFn({ method: 'GET' }).handler(async () => {
       emblem: saved?.colorEmblem ?? '',
     },
     viewer: getViewer(),
+    /** Local development only: sign-in skips Discord, as either role. */
+    devLogin: config.devLogin,
   }
 })
 

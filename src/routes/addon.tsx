@@ -102,10 +102,11 @@ function Addon() {
           </li>
           <li>
             On the{' '}
-            <Link to="/crafting" className="text-sky-300 hover:underline">
-              Crafting
+            <Link to="/characters" className="text-sky-300 hover:underline">
+              My characters
             </Link>{' '}
-            page, under “Your professions”, choose the file the game saved:{' '}
+            page (your name, top right), under “Your professions”, choose the
+            file the game saved:{' '}
             <code className={`${code} break-all`}>
               WTF/Account/&lt;your account&gt;/SavedVariables/{ADDON_FOLDER}
               .lua

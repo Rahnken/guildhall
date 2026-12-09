@@ -4,6 +4,15 @@
  */
 const STRING = 3
 
+/** A character name, with suggestions as it is typed. */
+const character = (description: string) => ({
+  type: STRING,
+  name: 'character',
+  description,
+  required: true,
+  autocomplete: true,
+})
+
 export const COMMANDS = [
   {
     name: 'roster',
@@ -20,6 +29,25 @@ export const COMMANDS = [
         required: true,
       },
     ],
+  },
+  {
+    name: 'claim',
+    description: 'Say one of the guild’s characters is yours',
+    options: [character('Your character’s name')],
+  },
+  {
+    name: 'unclaim',
+    description: 'Say a character is not yours after all',
+    options: [character('One of your characters')],
+  },
+  {
+    name: 'main',
+    description: 'Choose which of your characters is your main',
+    options: [character('One of your characters')],
+  },
+  {
+    name: 'characters',
+    description: 'List the characters you have claimed',
   },
   {
     name: 'bank',

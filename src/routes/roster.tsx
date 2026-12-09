@@ -1,14 +1,12 @@
-import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
+import {
+  Link,
+  createFileRoute,
+  redirect,
+  useRouter,
+} from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 
-import {
-  Card,
-  ErrorText,
-  Input,
-  Select,
-  Table,
-  useAction,
-} from '../components/ui'
+import { Card, Input, Select, Table } from '../components/ui'
 import {
   ONLINE_FRESH_MINUTES,
   ago,
@@ -18,12 +16,7 @@ import {
   minutesSince,
   when,
 } from '../lib/format'
-import {
-  claimCharacter,
-  getRoster,
-  releaseCharacter,
-  setMain,
-} from '../server/guild.functions'
+import { getRoster } from '../server/guild.functions'
 
 export const Route = createFileRoute('/roster')({
   beforeLoad: ({ context }) => {
@@ -36,19 +29,8 @@ export const Route = createFileRoute('/roster')({
 type Sort = 'rank' | 'level' | 'name' | 'seen'
 
 function Roster() {
-  const { characters, rosterAt, officer, now: loadedAt } = Route.useLoaderData()
+  const { characters, rosterAt, now: loadedAt } = Route.useLoaderData()
   const router = useRouter()
-  const { busy, error, run } = useAction()
-  const act =
-    (change: (input: { data: { id: number } }) => Promise<void>) =>
-    (id: number) =>
-      run(async () => {
-        await change({ data: { id } })
-        await router.invalidate()
-      })
-  const claim = act(claimCharacter)
-  const release = act(releaseCharacter)
-  const makeMain = act(setMain)
   const [mineOnly, setMineOnly] = useState(false)
   const [query, setQuery] = useState('')
   const [classToken, setClassToken] = useState('')
@@ -161,6 +143,12 @@ function Roster() {
           />
           Mine
         </label>
+        <Link
+          to="/characters"
+          className="ml-auto self-center text-sm text-sky-300 hover:underline"
+        >
+          Say which characters are yours
+        </Link>
       </div>
       {age !== null && (
         <p className="mb-3 text-xs text-stone-500">
@@ -169,7 +157,6 @@ function Roster() {
             : `Online status is from ${ago(age)}, too old to filter by. It refreshes when someone with the addon types /reload.`}
         </p>
       )}
-      <ErrorText error={error} />
       <Table
         head={[
           'Name',
@@ -191,26 +178,12 @@ function Roster() {
               {c.name}
             </td>
             <td className="px-2 py-1.5 whitespace-nowrap">
-              {c.player === null ? (
-                <RowAction disabled={busy} onClick={() => claim(c.id)}>
-                  This is mine
-                </RowAction>
-              ) : (
+              {c.player !== null && (
                 <>
                   <span className="text-stone-200">{c.player}</span>
                   <span className="ml-1.5 text-xs text-stone-500">
                     {c.main ? 'main' : c.altOf ? `alt of ${c.altOf}` : ''}
                   </span>
-                  {c.mine && !c.main && (
-                    <RowAction disabled={busy} onClick={() => makeMain(c.id)}>
-                      Make main
-                    </RowAction>
-                  )}
-                  {(c.mine || officer) && (
-                    <RowAction disabled={busy} onClick={() => release(c.id)}>
-                      {c.mine ? 'Not mine' : 'Remove claim'}
-                    </RowAction>
-                  )}
                 </>
               )}
             </td>
@@ -239,19 +212,5 @@ function Roster() {
         </p>
       )}
     </Card>
-  )
-}
-
-function RowAction(props: {
-  disabled: boolean
-  onClick: () => void
-  children: string
-}) {
-  return (
-    <button
-      type="button"
-      {...props}
-      className="ml-2 text-xs text-sky-400 first:ml-0 hover:underline disabled:opacity-50"
-    />
   )
 }

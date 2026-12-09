@@ -16,12 +16,25 @@ const source = join(root, 'addon', FOLDER)
 const DOS_TIME = 0
 const DOS_DATE = ((2026 - 1980) << 9) | (1 << 5) | 1
 
+// Only the site's maintainer uses these: /gh icons reads the icons and
+// tooltips the recipe pages show. Members' copies go without them, and
+// without their lines in the .toc.
+const MAINTAINER_ONLY = ['Icons.lua', 'RecipeIds.lua']
+
 const locals = []
 const central = []
 let offset = 0
 for (const file of readdirSync(source).sort()) {
+  if (MAINTAINER_ONLY.includes(file)) continue
   const name = Buffer.from(`${FOLDER}/${file}`)
-  const data = readFileSync(join(source, file))
+  const data = file.endsWith('.toc')
+    ? Buffer.from(
+        readFileSync(join(source, file), 'utf8')
+          .split('\n')
+          .filter((line) => !MAINTAINER_ONLY.includes(line.trim()))
+          .join('\n'),
+      )
+    : readFileSync(join(source, file))
   const packed = deflateRawSync(data, { level: 9 })
   const sum = crc32(data)
 

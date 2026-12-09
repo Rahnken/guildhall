@@ -10,15 +10,10 @@ import {
   minutesSince,
 } from '#/lib/format'
 import { ADDON_FOLDER } from '#/lib/wow/addon'
+import { claimCommand } from './claimCommands.server'
+import type { Interaction } from './claimCommands.server'
 import { config } from './config.server'
 import { listedEvents } from './events.server'
-
-type Interaction = {
-  data?: {
-    name?: string
-    options?: Array<{ name: string; value?: string | number | boolean }>
-  }
-}
 
 const stamp = (date: Date | null) =>
   date ? `<t:${Math.floor(date.getTime() / 1000)}:R>` : 'never'
@@ -34,6 +29,15 @@ export async function runCommand(interaction: Interaction): Promise<string> {
       return roster()
     case 'who':
       return who(option('name'))
+    case 'claim':
+    case 'unclaim':
+    case 'main':
+    case 'characters':
+      return claimCommand(
+        interaction,
+        interaction.data.name,
+        option('character'),
+      )
     case 'bank':
       return bank(option('item'))
     case 'events':
@@ -52,7 +56,7 @@ function addon(): string {
     '1. Download it from that page and unzip it.',
     `2. Move the \`${ADDON_FOLDER}\` folder into \`World of Warcraft/_forever_/Interface/AddOns\`.`,
     '3. Restart the game, open each profession window, and press “Save professions”.',
-    `4. Upload the saved file at ${config.publicUrl}/crafting`,
+    `4. Upload the saved file at ${config.publicUrl}/characters`,
   ].join('\n')
 }
 

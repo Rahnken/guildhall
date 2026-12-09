@@ -2,9 +2,9 @@ import { createServerFn } from '@tanstack/react-start'
 
 import { prisma } from '#/db'
 import { cleanColor } from '#/lib/theme'
+import { claim, makeMain, release } from './characters.server'
 import { config } from './config.server'
 import { recipeBySpell, recipeIcon } from './crafting.server'
-import { postToChannel } from './discord.server'
 import { IngestRefused, ingest, summarize } from './ingest.server'
 import { getViewer, requireMember, requireOfficer } from './session.server'
 
@@ -141,7 +141,6 @@ export const getRoster = createServerFn({ method: 'GET' }).handler(async () => {
     rosterAt: guild?.rosterAt ?? null,
     now: new Date(),
     characters,
-    officer: viewer.officer,
   }
 })
 
@@ -152,38 +151,12 @@ const characterId = (data: unknown) => {
   return { id }
 }
 
-/**
- * Says a character is yours. Nothing can prove it, so it is taken on trust:
- * the claim is posted to the updates channel and officers can remove it.
- */
+/** Says a character is yours; see characters.server.ts. */
 export const claimCharacter = createServerFn({ method: 'POST' })
   .validator(characterId)
   .handler(async ({ data }) => {
     const viewer = requireMember()
-    const claimed = await prisma.$transaction(async (tx) => {
-      await tx.member.upsert({
-        where: { id: viewer.id },
-        create: { id: viewer.id, name: viewer.name },
-        update: { name: viewer.name },
-      })
-      // A member's first character is their main until they pick another.
-      const first =
-        (await tx.character.count({ where: { memberId: viewer.id } })) === 0
-      // Only succeeds while unclaimed, so two people cannot both get it.
-      const { count } = await tx.character.updateMany({
-        where: { id: data.id, memberId: null },
-        data: { memberId: viewer.id, main: first },
-      })
-      const character = await tx.character.findUnique({
-        where: { id: data.id },
-      })
-      if (!character) throw new Error('That character is not in the guild.')
-      if (count === 0 && character.memberId !== viewer.id)
-        throw new Error(`${character.name} is already claimed.`)
-      return count > 0 ? character.name : null
-    })
-    if (claimed)
-      await postToChannel(`**Claimed:** ${viewer.name} claimed ${claimed}`)
+    await claim({ id: viewer.id, name: viewer.name }, data.id)
   })
 
 /** Gives a character up. Officers can do this to anyone's claim. */
@@ -191,13 +164,7 @@ export const releaseCharacter = createServerFn({ method: 'POST' })
   .validator(characterId)
   .handler(async ({ data }) => {
     const viewer = requireMember()
-    const { count } = await prisma.character.updateMany({
-      where: viewer.officer
-        ? { id: data.id }
-        : { id: data.id, memberId: viewer.id },
-      data: { memberId: null, main: false },
-    })
-    if (count === 0) throw new Error('That character is not yours.')
+    await release({ id: viewer.id, name: viewer.name }, data.id, viewer.officer)
   })
 
 /** Makes one of your characters your main; the rest become alts. */
@@ -205,22 +172,42 @@ export const setMain = createServerFn({ method: 'POST' })
   .validator(characterId)
   .handler(async ({ data }) => {
     const viewer = requireMember()
-    await prisma.$transaction(async (tx) => {
-      const character = await tx.character.findUnique({
-        where: { id: data.id },
-      })
-      if (!character || character.memberId !== viewer.id)
-        throw new Error('That character is not yours.')
-      await tx.character.updateMany({
-        where: { memberId: viewer.id },
-        data: { main: false },
-      })
-      await tx.character.update({
-        where: { id: data.id },
-        data: { main: true },
-      })
-    })
+    await makeMain({ id: viewer.id, name: viewer.name }, data.id)
   })
+
+/**
+ * The "My characters" page: the viewer's characters, the unclaimed ones
+ * they could add, and for officers every claim, to remove a wrong one.
+ */
+export const getMyCharactersPage = createServerFn({ method: 'GET' }).handler(
+  async () => {
+    const viewer = requireMember()
+    const rows = await prisma.character.findMany({
+      orderBy: { name: 'asc' },
+      include: { member: true },
+    })
+    const brief = (c: (typeof rows)[number]) => ({
+      id: c.id,
+      name: c.name,
+      level: c.level,
+      classToken: c.classToken,
+      rank: c.rank,
+      main: c.main,
+    })
+    return {
+      mine: rows
+        .filter((c) => c.memberId === viewer.id)
+        .sort((a, b) => Number(b.main) - Number(a.main))
+        .map(brief),
+      unclaimed: rows.filter((c) => !c.memberId).map(brief),
+      claims: viewer.officer
+        ? rows
+            .filter((c) => c.memberId && c.memberId !== viewer.id)
+            .map((c) => ({ ...brief(c), player: c.member?.name ?? '' }))
+        : [],
+    }
+  },
+)
 
 export const getBank = createServerFn({ method: 'GET' }).handler(async () => {
   requireMember()

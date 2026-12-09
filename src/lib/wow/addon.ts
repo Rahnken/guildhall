@@ -15,11 +15,10 @@ export const ADDON_FOLDER = 'MankriksFluffers'
 /**
  * The addon's page on CurseForge, where most members get it: the CurseForge
  * app installs it and keeps it up to date. The project is unlisted, so this
- * link is the way in; it is by project number, which CurseForge sends on to
- * the page.
+ * link is the way in.
  */
 export const ADDON_CURSEFORGE_URL =
-  'https://www.curseforge.com/projects/1862518'
+  'https://www.curseforge.com/wow/addons/mankriks-fluffers-guildhall'
 
 /** Its slash command in game; /fluffers also works. */
 export const ADDON_COMMAND = '/gh'

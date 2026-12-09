@@ -152,7 +152,7 @@ The addon is called **Mankrik's Fluffers Guildhall** in game: the folder is `Man
 
 The guild's message of the day is saved with the roster and shown on the site's front page. Officer notes are never recorded. `/gh status` shows what is saved and `/gh scan` saves the roster immediately.
 
-**Publishing to CurseForge.** The addon is also on CurseForge (project 1862518), so members can install and update it with the CurseForge app. Merging to `main` publishes nothing there. Every change to the addon is a version bump (`x.y.z`: the last number for a fix, the middle one for something new) with a section in `addon/CHANGELOG.md` saying what changed, in words for the players who install it; `npm run test:addon` fails without one. That file is the changelog on CurseForge and the "What's new" on the `/addon` page. To publish, bump `## Version` in the `.toc`, add the changelog section, merge, then tag that version and push the tag:
+**Publishing to CurseForge.** The addon is also on CurseForge ([mankriks-fluffers-guildhall](https://www.curseforge.com/wow/addons/mankriks-fluffers-guildhall), project 1862518), so members can install and update it with the CurseForge app. Merging to `main` publishes nothing there. Every change to the addon is a version bump (`x.y.z`: the last number for a fix, the middle one for something new) with a section in `addon/CHANGELOG.md` saying what changed, in words for the players who install it; `npm run test:addon` fails without one. That file is the changelog on CurseForge and the "What's new" on the `/addon` page. To publish, bump `## Version` in the `.toc`, add the changelog section, merge, then tag that version and push the tag:
 
 ```bash
 git tag addon-v0.7.0

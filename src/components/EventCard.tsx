@@ -25,6 +25,10 @@ export type GuildEvent = Data['events'][number]
 type Signup = GuildEvent['signups'][number]
 type Character = Data['characters'][number]
 type Template = Data['templates'][number]
+type Channel = Data['channels'][number]
+
+/** A channel as officers know it: "#raid-signups", or its id when unnamed. */
+export const channelLabel = (c: Channel) => (c.name ? `#${c.name}` : c.id)
 
 const label = 'mb-1 block text-sm font-medium text-stone-300'
 const hint = 'mt-1 text-xs text-stone-500'
@@ -95,10 +99,12 @@ const setupSummary = (t: { tanks: number; healers: number; damage: number }) =>
 export function EventForm({
   event,
   templates,
+  channels,
   onDone,
 }: {
   event?: GuildEvent
   templates: Array<Template>
+  channels: Array<Channel>
   onDone: () => void
 }) {
   const router = useRouter()
@@ -287,19 +293,29 @@ export function EventForm({
         {(from !== 'none' || postInDiscord) && (
           <div className="mt-2">
             <label htmlFor={id('channel')} className="text-xs text-stone-400">
-              Channel ID, if not the raids channel
+              Channel
             </label>
-            <Input
+            <Select
               id={id('channel')}
               value={postChannelId}
-              inputMode="numeric"
-              placeholder="Leave empty for the raids channel"
               onChange={(e) => setPostChannelId(e.target.value)}
-              className="mt-1 block w-72"
-            />
+              className="mt-1 block"
+            >
+              <option value="">
+                The usual channel for {from !== 'none' ? 'raids' : 'events'}
+              </option>
+              {channels.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {channelLabel(c)}
+                </option>
+              ))}
+            </Select>
             <p className={hint}>
-              Right-click a channel in Discord and choose Copy Channel ID. The
-              raids channel is set on the Settings page.
+              Channels are added, and the usual ones chosen, on the{' '}
+              <Link to="/settings" className="text-sky-300 hover:underline">
+                Settings
+              </Link>{' '}
+              page.
             </p>
           </div>
         )}
@@ -322,6 +338,7 @@ export function EventCard({
   characters,
   officer,
   templates,
+  channels,
   page,
   children,
 }: {
@@ -329,6 +346,7 @@ export function EventCard({
   characters: Array<Character>
   officer: boolean
   templates: Array<Template>
+  channels: Array<Channel>
   /** On the event's own page, rather than in the list of them all. */
   page?: boolean
   /** Shown in place of the replies and the roster: the planner. */
@@ -352,6 +370,7 @@ export function EventCard({
         <EventForm
           event={event}
           templates={templates}
+          channels={channels}
           onDone={() => setEditing(false)}
         />
       </Card>

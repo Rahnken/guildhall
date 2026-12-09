@@ -31,6 +31,20 @@ globalThis.fetch = (url: unknown, init?: RequestInit) => {
     path: String(url).replace(/^.*\/api\/v\d+/, ''),
     body: JSON.parse(String(init?.body ?? '{}')),
   })
+  // Looking a channel up: 800… is a text channel, 801… a voice channel,
+  // and anything else is one the bot cannot see.
+  if ((init?.method ?? 'GET') === 'GET') {
+    const id = String(url).split('/').pop() ?? ''
+    const known: Record<string, object> = {
+      '800000000000000000': { name: 'event-signups', type: 0 },
+      '801000000000000000': { name: 'Raid voice', type: 2 },
+    }
+    return Promise.resolve(
+      id in known
+        ? new Response(JSON.stringify(known[id]), { status: 200 })
+        : new Response('{"message": "Missing Access"}', { status: 403 }),
+    )
+  }
   return Promise.resolve(
     new Response(JSON.stringify({ id: '900' }), { status: 200 }),
   )
@@ -184,6 +198,55 @@ test('an event not asked to be posted gets no post; unticking removes it', async
   assert.equal(
     (await prisma.event.findUniqueOrThrow({ where: { id: plain } }))
       .discordMessageId,
+    '',
+  )
+})
+
+test('a channel is checked before it goes on the list', async () => {
+  assert.equal(await raids.readChannel('800000000000000000'), 'event-signups')
+  await assert.rejects(
+    raids.readChannel('801000000000000000'),
+    /That is a voice channel\. Pick a text channel\./,
+  )
+  await assert.rejects(
+    raids.readChannel('802000000000000000'),
+    /The bot cannot see that channel/,
+  )
+})
+
+test('an event goes to its own channel, else the usual one for its kind', () => {
+  const settings = { channelId: 'raids', eventChannelId: 'events' }
+  const raidSetup = { tanks: 1, healers: 1, damage: 3 }
+  const none = { tanks: 0, healers: 0, damage: 0 }
+  assert.equal(
+    raids.postChannel({ ...raidSetup, postChannelId: '' }, settings),
+    'raids',
+  )
+  assert.equal(
+    raids.postChannel({ ...none, postChannelId: '' }, settings),
+    'events',
+  )
+  assert.equal(
+    raids.postChannel({ ...none, postChannelId: 'own' }, settings),
+    'own',
+  )
+  assert.equal(
+    raids.postChannel({ ...raidSetup, postChannelId: 'own' }, settings),
+    'own',
+  )
+  // With no channel set for events, they share the raids channel.
+  assert.equal(
+    raids.postChannel(
+      { ...none, postChannelId: '' },
+      { channelId: 'raids', eventChannelId: '' },
+    ),
+    'raids',
+  )
+  assert.equal(
+    raids.postChannel(
+      { ...none, postChannelId: '' },
+      { channelId: '', eventChannelId: '' },
+    ),
     '',
   )
 })

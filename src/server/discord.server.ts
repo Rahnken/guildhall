@@ -110,7 +110,7 @@ export function isFromDiscord(
  * must never fail the reply or the roster change that caused it.
  */
 export async function asBot<T = unknown>(
-  method: 'POST' | 'PATCH' | 'DELETE',
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   path: string,
   body?: unknown,
 ): Promise<T | null> {
@@ -119,7 +119,7 @@ export async function asBot<T = unknown>(
 
 /** The same, with Discord's status: 0 when it was not reached or not tried. */
 export async function botCall<T = unknown>(
-  method: 'POST' | 'PATCH' | 'DELETE',
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   path: string,
   body?: unknown,
 ): Promise<{ status: number; data: T | null }> {

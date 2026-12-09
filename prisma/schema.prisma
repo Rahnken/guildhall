@@ -175,7 +175,8 @@ model Event {
   /// Whether an event that is not a raid gets a post in Discord to reply
   /// from. A raid always has one.
   postInDiscord Boolean @default(false)
-  /// The channel for the post; empty for the raids channel in the settings.
+  /// The channel for the post, one of the SignupChannels; empty for the
+  /// usual one for its kind (RaidSettings).
   postChannelId String  @default("")
   /// The event's post in Discord, once there is one; both empty before.
   discordChannelId String @default("")
@@ -266,10 +267,21 @@ model RosterSlot {
 
 /// Where and when raids are posted in Discord. Officers set it on the
 /// Settings page.
+/// A Discord channel events can be posted in, for officers to pick from.
+model SignupChannel {
+  /// The channel's id in Discord.
+  id   String @id
+  /// Its name there, as of when it was added; empty when it was not read.
+  name String @default("")
+}
+
 model RaidSettings {
   id              Int    @id @default(1)
   /// The channel raid posts go to; empty posts nothing.
   channelId       String @default("")
+  /// The channel for posts of events that are not raids; empty for the
+  /// raids channel.
+  eventChannelId  String @default("")
   /// How long before a raid the reminder goes out; 0 sends none.
   reminderMinutes Int    @default(60)
 }

@@ -16,7 +16,7 @@ export const Route = createFileRoute('/events_/$id')({
 })
 
 function EventPage() {
-  const { events, characters, officer, templates, guild } =
+  const { events, characters, officer, templates, channels, guild } =
     Route.useLoaderData()
   const event = events.at(0)
   const back = (
@@ -48,6 +48,7 @@ function EventPage() {
         characters={characters}
         officer={officer}
         templates={templates}
+        channels={channels}
         page
       >
         {planning && <RaidPlanner event={event} guild={guild} />}

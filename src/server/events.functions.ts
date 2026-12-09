@@ -23,11 +23,14 @@ import {
   eventsFor,
   listedEvents,
   raidTemplates,
+  signupChannels,
 } from './events.server'
 import {
+  Refused,
   announceRoster,
   answerEvent,
   raidSettings,
+  readChannel,
   removeRaidPost,
   syncRaidPost,
   withdrawAnswer,
@@ -150,6 +153,13 @@ export const saveEvent = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const viewer = requireOfficer()
     const { id, ...fields } = data
+    if (
+      fields.postChannelId &&
+      !(await prisma.signupChannel.findUnique({
+        where: { id: fields.postChannelId },
+      }))
+    )
+      throw new Error('Pick one of the channels on the Settings page.')
     if (id === null) {
       if (fields.startsAt < new Date())
         throw new Error('That time has already passed.')
@@ -357,14 +367,19 @@ export const saveRoster = createServerFn({ method: 'POST' })
     else void syncRaidPost(event.id)
   })
 
-/** Where raids are posted in Discord, and whether the bot is set up to. */
+/** Where events are posted in Discord, and whether the bot is set up to. */
 export const getRaidSettings = createServerFn({ method: 'GET' }).handler(
   async () => {
     requireOfficer()
-    const { channelId, reminderMinutes } = await raidSettings()
+    const [settings, channels] = await Promise.all([
+      raidSettings(),
+      signupChannels(),
+    ])
     return {
-      channelId,
-      reminderMinutes,
+      channelId: settings.channelId,
+      eventChannelId: settings.eventChannelId,
+      reminderMinutes: settings.reminderMinutes,
+      channels,
       botReady: config.discord.botToken !== '',
     }
   },
@@ -380,15 +395,85 @@ export const saveRaidSettings = createServerFn({ method: 'POST' })
       reminderMinutes > 24 * 60
     )
       throw new Error('The reminder is a whole number of minutes, up to a day.')
-    return { channelId: readChannelId(d.channelId), reminderMinutes }
+    return {
+      channelId: readChannelId(d.channelId),
+      eventChannelId: readChannelId(d.eventChannelId),
+      reminderMinutes,
+    }
   })
   .handler(async ({ data }) => {
     requireOfficer()
+    const listed = new Set((await signupChannels()).map((c) => c.id))
+    for (const id of [data.channelId, data.eventChannelId])
+      if (id && !listed.has(id))
+        throw new Error('Add the channel to the list first.')
     await prisma.raidSettings.upsert({
       where: { id: 1 },
       create: { id: 1, ...data },
       update: data,
     })
+  })
+
+/**
+ * Puts a Discord channel on the list events can be posted in. The bot looks
+ * it up first, so a voice channel or one it cannot see is refused here
+ * rather than failing quietly at the first post.
+ */
+export const addSignupChannel = createServerFn({ method: 'POST' })
+  .validator((data: unknown) => {
+    const id = readChannelId(record(data).id)
+    if (!id) throw new Error('Paste the channel’s id.')
+    return { id }
+  })
+  .handler(async ({ data }) => {
+    requireOfficer()
+    let name: string
+    try {
+      name = await readChannel(data.id)
+    } catch (error) {
+      // Words meant for the officer who asked.
+      if (error instanceof Refused) throw new Error(error.message)
+      throw error
+    }
+    await prisma.signupChannel.upsert({
+      where: { id: data.id },
+      create: { id: data.id, name },
+      update: { name },
+    })
+    // The first channel added is where everything goes until told otherwise.
+    const settings = await raidSettings()
+    if (!settings.channelId)
+      await prisma.raidSettings.upsert({
+        where: { id: 1 },
+        create: { id: 1, channelId: data.id },
+        update: { channelId: data.id },
+      })
+    return { name }
+  })
+
+/**
+ * Takes a channel off the list. Events that were to be posted there go back
+ * to the usual channel for their kind; posts already made stay where they are.
+ */
+export const removeSignupChannel = createServerFn({ method: 'POST' })
+  .validator((data: unknown) => ({ id: text(record(data).id, 30) }))
+  .handler(async ({ data }) => {
+    requireOfficer()
+    await prisma.$transaction([
+      prisma.signupChannel.deleteMany({ where: { id: data.id } }),
+      prisma.raidSettings.updateMany({
+        where: { channelId: data.id },
+        data: { channelId: '' },
+      }),
+      prisma.raidSettings.updateMany({
+        where: { eventChannelId: data.id },
+        data: { eventChannelId: '' },
+      }),
+      prisma.event.updateMany({
+        where: { postChannelId: data.id },
+        data: { postChannelId: '' },
+      }),
+    ])
   })
 
 /**

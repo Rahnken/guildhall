@@ -87,7 +87,7 @@ Rules for a member's own file:
 
 A member asks for something to be made with "Request this" on a recipe: how many, which of their characters it goes to, whether they will send the materials, and optionally one crafter to ask. The Requests page lists what is waiting. Any member can take a request with "I'll make it", give it back, and mark it done; the requester can cancel, and officers can finish or cancel anyone's.
 
-Like claims, this runs on trust, and each step is posted to the updates channel. Those posts notify only the person concerned: the crafter who was asked, the requester when their request is taken, given back or done, and the crafter when a request they took is cancelled. A member can have 10 requests waiting at once, and finished ones stay listed for 14 days.
+The requester or an officer can put a taken request back for anyone to make ("Reopen"), and can close one nobody took. A finished request can also be marked "I received it" by the requester; that is optional, thanks the crafter in the updates channel, and is set automatically when the requester is the one who finishes it. Like claims, this runs on trust, and each step is posted to the updates channel. Those posts notify only the person concerned: the crafter who was asked, the requester when their request is taken, given back or done, and the crafter when a request they took is cancelled. A member can have 10 requests waiting at once, and finished ones stay listed for 14 days.
 
 ## Events
 
@@ -149,7 +149,7 @@ The addon is called **Mankrik's Fluffers Guildhall** in game: the folder is `Man
 
 **Giving it to members.** The site serves the addon as `/MankriksFluffers.zip`, packed from `addon/MankriksFluffers` on every build (`scripts/zip-addon.mjs`), and the Crafting page links to it with install steps. Members unzip it into `Interface/AddOns` and restart the game. A new version reaches them when they download it again, so tell them when one matters. The `/addon` page has the download button and install steps for Windows and Mac; it is open to anyone with the link, so it can be posted in Discord, and `/addon` in Discord replies with that link. The addon writes its version into the saved file, and both upload pages say when a file came from an older version than the one the site serves. Bump `## Version` in the `.toc` whenever the addon changes, or nobody is told.
 
-Officer notes are never recorded. `/gh status` shows what is saved and `/gh scan` saves the roster immediately.
+The guild's message of the day is saved with the roster and shown on the site's front page. Officer notes are never recorded. `/gh status` shows what is saved and `/gh scan` saves the roster immediately.
 
 **Publishing to CurseForge.** The addon is also on CurseForge (project 1862518), so members can install and update it with the CurseForge app. Merging to `main` publishes nothing there. To publish, bump `## Version` in the `.toc`, merge, then tag that version and push the tag; the tag's message becomes the changelog:
 

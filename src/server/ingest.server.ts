@@ -335,7 +335,12 @@ export async function ingest(
       realm: snapshot.guild.realm || guild?.realm || '',
       faction: snapshot.guild.faction,
       ...(roster && rosterIsNewer
-        ? { rosterAt, rosterBy: roster.capturedBy }
+        ? {
+            rosterAt,
+            rosterBy: roster.capturedBy,
+            // An older addon sends none: keep what is held.
+            ...(roster.motd !== null ? { motd: roster.motd } : {}),
+          }
         : {}),
       ...(out.bankTabsUpdated > 0 && snapshot.bank.money !== null
         ? { bankCopper: BigInt(snapshot.bank.money) }

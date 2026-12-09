@@ -10,6 +10,7 @@ import { Card, Input, Select, Table } from '../components/ui'
 import {
   ONLINE_FRESH_MINUTES,
   ago,
+  armoryUrl,
   classColor,
   className,
   lastSeen,
@@ -175,7 +176,15 @@ function Roster() {
               className="px-2 py-1.5 font-medium"
               style={{ color: classColor(c.classToken) }}
             >
-              {c.name}
+              <a
+                href={armoryUrl(c.name)}
+                target="_blank"
+                rel="noreferrer"
+                title="Open on the Armory"
+                className="hover:underline"
+              >
+                {c.name}
+              </a>
             </td>
             <td className="px-2 py-1.5 whitespace-nowrap">
               {c.player !== null && (

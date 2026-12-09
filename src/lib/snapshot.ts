@@ -35,6 +35,8 @@ export type Snapshot = {
     capturedAt: number
     capturedBy: string
     members: Array<RosterMember>
+    /** The guild's message of the day; null from an addon that does not send it. */
+    motd: string | null
   } | null
   bank: {
     /** Copper. */
@@ -151,7 +153,13 @@ export function parseSnapshot(input: unknown): Snapshot {
       })
     }
     if (members.length === 0) throw new Error('Snapshot roster is empty')
-    roster = { capturedAt, capturedBy: text(rawRoster.capturedBy, 60), members }
+    roster = {
+      capturedAt,
+      capturedBy: text(rawRoster.capturedBy, 60),
+      members,
+      motd:
+        typeof rawRoster.motd === 'string' ? text(rawRoster.motd, 500) : null,
+    }
   }
 
   const rawBank = record(raw.bank)
@@ -288,6 +296,7 @@ export function snapshotsFromSavedVariables(source: string): Array<Snapshot> {
           roster: {
             capturedAt: g.rosterAt,
             capturedBy: g.rosterBy,
+            motd: g.motd,
             members: list(g.roster).map((raw) => {
               const m = record(raw)
               return { ...m, classToken: m.class }

@@ -4,8 +4,11 @@ name: Addon release
 # publishes nothing here: the addon goes out only when a tag named after its
 # version is pushed, for example
 #
-#   git tag -a addon-v0.7.0 -m "What changed, for the changelog"
+#   git tag addon-v0.7.0
 #   git push origin addon-v0.7.0
+#
+# What changed is read from that version's section of
+# addon/CHANGELOG.md, and a version without one is refused.
 #
 # The file uploaded is the zip the website serves (scripts/zip-addon.mjs).
 #
@@ -79,10 +82,8 @@ jobs:
             echo "::error::Set the repository variable CF_GAME_VERSION_IDS to the CurseForge game version id (run this workflow by hand to list them)."
             exit 1
           fi
-          # The changelog is the tag's own message; checkout leaves that behind.
-          git fetch --quiet --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
-          changelog=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME")
-          [ -n "$changelog" ] || changelog="Version $VERSION."
+          # This version's section of the addon's CHANGELOG.md; none, no release.
+          changelog=$(node scripts/addon-changelog.mjs "$VERSION")
           metadata=$(jq -n \
             --arg changelog "$changelog" \
             --arg name "Mankrik's Fluffers Guildhall $VERSION" \

@@ -148,18 +148,18 @@ The addon is called **Mankrik's Fluffers Guildhall** in game: the folder is `Man
 - **The guild's professions**: every character's professions and levels, read with the roster from the game's own list.
 - **Recipes from OneForAll**: what guild members with that addon send to the guild while you are online. The addon only listens to OneForAll; it never sends on its prefix.
 
-**Giving it to members.** The site serves the addon as `/MankriksFluffers.zip`, packed from `addon/MankriksFluffers` on every build (`scripts/zip-addon.mjs`), and the Crafting page links to it with install steps. Members unzip it into `Interface/AddOns` and restart the game. A new version reaches them when they download it again, so tell them when one matters. The `/addon` page has the download button and install steps for Windows and Mac; it is open to anyone with the link, so it can be posted in Discord, and `/addon` in Discord replies with that link. The addon writes its version into the saved file, and both upload pages say when a file came from an older version than the one the site serves. Bump `## Version` in the `.toc` whenever the addon changes, or nobody is told.
+**Giving it to members.** The site serves the addon as `/MankriksFluffers.zip`, packed from `addon/MankriksFluffers` on every build (`scripts/zip-addon.mjs`), and the Crafting page links to it with install steps. Members unzip it into `Interface/AddOns` and restart the game. A new version reaches them when they download it again, so tell them when one matters. The `/addon` page leads with the CurseForge link (`ADDON_CURSEFORGE_URL` in `src/lib/wow/addon.ts`; the project is unlisted there, so that link is how members find it), with the zip and by-hand steps for Windows and Mac as the second option; it is open to anyone with the link, so it can be posted in Discord, and `/addon` in Discord replies with that link. The addon writes its version into the saved file, and both upload pages say when a file came from an older version than the one the site serves. Bump `## Version` in the `.toc` whenever the addon changes, or nobody is told.
 
 The guild's message of the day is saved with the roster and shown on the site's front page. Officer notes are never recorded. `/gh status` shows what is saved and `/gh scan` saves the roster immediately.
 
-**Publishing to CurseForge.** The addon is also on CurseForge (project 1862518), so members can install and update it with the CurseForge app. Merging to `main` publishes nothing there. To publish, bump `## Version` in the `.toc`, merge, then tag that version and push the tag; the tag's message becomes the changelog:
+**Publishing to CurseForge.** The addon is also on CurseForge ([mankriks-fluffers-guildhall](https://www.curseforge.com/wow/addons/mankriks-fluffers-guildhall), project 1862518), so members can install and update it with the CurseForge app. Merging to `main` publishes nothing there. Every change to the addon is a version bump (`x.y.z`: the last number for a fix, the middle one for something new) with a section in `addon/CHANGELOG.md` saying what changed, in words for the players who install it; `npm run test:addon` fails without one. That file is the changelog on CurseForge and the "What's new" on the `/addon` page. To publish, bump `## Version` in the `.toc`, add the changelog section, merge, then tag that version and push the tag:
 
 ```bash
-git tag -a addon-v0.7.0 -m "Reads the guild's professions with the roster."
+git tag addon-v0.7.0
 git push origin addon-v0.7.0
 ```
 
-`.github/workflows/addon-release.yml` then checks the tag against the `.toc`, runs the addon test, and uploads the same zip the site serves. It needs the repository secret `CF_API_TOKEN` and the repository variable `CF_GAME_VERSION_IDS`; running the workflow by hand lists the game version ids CurseForge knows.
+`.github/workflows/addon-release.yml` then checks the tag against the `.toc`, runs the addon test, reads that version's notes (`scripts/addon-changelog.mjs`), and uploads the same zip the site serves. It needs the repository secret `CF_API_TOKEN` and the repository variable `CF_GAME_VERSION_IDS`; running the workflow by hand lists the game version ids CurseForge knows.
 
 Install it with `npm run addon:install`, or copy the `addon/MankriksFluffers` folder into the game's `Interface/AddOns`. Set `WOW_FOREVER_DIR` in `.env.local` if the game is not in the default location.
 

@@ -9,7 +9,7 @@ import {
   lastSeen,
   minutesSince,
 } from '#/lib/format'
-import { ADDON_FOLDER } from '#/lib/wow/addon'
+import { ADDON_CURSEFORGE_URL, ADDON_FOLDER } from '#/lib/wow/addon'
 import { IN_GUILD } from './characters.server'
 import { claimCommand } from './claimCommands.server'
 import type { Interaction } from './claimCommands.server'
@@ -54,10 +54,10 @@ function addon(): string {
   return [
     `**The guild’s addon** (version ${ADDON_VERSION}): ${config.publicUrl}/addon`,
     'It reads your professions and recipes in game, so the site knows who can make what.',
-    '1. Download it from that page and unzip it.',
-    `2. Move the \`${ADDON_FOLDER}\` folder into \`World of Warcraft/_forever_/Interface/AddOns\`.`,
-    '3. Restart the game, open each profession window, and press “Save professions”.',
-    `4. Upload the saved file at ${config.publicUrl}/characters`,
+    `1. Install it with the CurseForge app: ${ADDON_CURSEFORGE_URL}`,
+    `   Or by hand: download the zip from the page above and move the \`${ADDON_FOLDER}\` folder into \`World of Warcraft/_forever_/Interface/AddOns\`.`,
+    '2. Restart the game, open each profession window, and press “Save professions”.',
+    `3. Upload the saved file at ${config.publicUrl}/characters`,
   ].join('\n')
 }
 

@@ -85,6 +85,8 @@ export const getRequests = createServerFn({ method: 'GET' }).handler(
         crafter: row.crafter?.name ?? null,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
+        /** When the requester said it reached them; null if they have not. */
+        receivedAt: row.receivedAt,
         mine: row.requesterId === viewer.id,
         askedMe: row.askedId === viewer.id,
         makingIt: row.crafterId === viewer.id,
@@ -252,32 +254,117 @@ export const releaseRequest = createServerFn({ method: 'POST' })
     )
   })
 
-/** Made and sent. The crafter, the requester or an officer can say so. */
-export const completeRequest = createServerFn({ method: 'POST' })
+/**
+ * The requester, or an officer, puts a taken request back for anyone to
+ * make: the crafter went quiet, or it was taken by mistake.
+ */
+export const reopenRequest = createServerFn({ method: 'POST' })
   .validator(requestId)
   .handler(async ({ data }) => {
     const viewer = requireMember()
+    const before = await prisma.craftRequest.findUnique({
+      where: { id: data.id },
+    })
     const { count } = await prisma.craftRequest.updateMany({
       where: {
         id: data.id,
         status: 'accepted',
+        ...(viewer.officer ? {} : { requesterId: viewer.id }),
+      },
+      data: { status: 'open', crafterId: null },
+    })
+    if (count === 0 || !before)
+      throw new Error('That request is not yours to reopen.')
+    await postToChannel(
+      `**Request open again:** ${wanted(before)} for <@${before.requesterId}> needs a crafter.` +
+        (before.crafterId && before.crafterId !== viewer.id
+          ? ` <@${before.crafterId}>, you are off the hook.`
+          : '') +
+        ` ${link()}`,
+      [before.requesterId, before.crafterId ?? ''].filter(
+        (id) => id && id !== viewer.id,
+      ),
+    )
+  })
+
+/**
+ * Finished. The crafter, the requester or an officer can say so of a
+ * request being made; the requester or an officer can also close one nobody
+ * took (they got it some other way). When it is the requester saying so, it
+ * has reached them, and that is noted too.
+ */
+export const completeRequest = createServerFn({ method: 'POST' })
+  .validator(requestId)
+  .handler(async ({ data }) => {
+    const viewer = requireMember()
+    const before = await prisma.craftRequest.findUnique({
+      where: { id: data.id },
+    })
+    const { count } = await prisma.craftRequest.updateMany({
+      where: {
+        id: data.id,
+        status: { in: ACTIVE },
         ...(viewer.officer
           ? {}
           : { OR: [{ crafterId: viewer.id }, { requesterId: viewer.id }] }),
       },
-      data: { status: 'done' },
+      data: {
+        status: 'done',
+        ...(before?.requesterId === viewer.id
+          ? { receivedAt: new Date() }
+          : {}),
+      },
     })
     if (count === 0) throw new Error('That request is not yours to finish.')
     const request = await prisma.craftRequest.findUniqueOrThrow({
       where: { id: data.id },
       include: { crafter: true },
     })
-    // The requester already knows when they are the one saying so.
+    // The requester already knows when they are the one saying so; the
+    // crafter then hears it arrived.
     if (request.requesterId !== viewer.id)
       await postToChannel(
-        `**Request done:** ${request.crafter?.name ?? viewer.name} made ${wanted(request)} for <@${request.requesterId}>` +
-          (request.deliverTo ? `. It goes to ${request.deliverTo}.` : '.'),
+        (request.crafter
+          ? `**Request done:** ${request.crafter.name} made ${wanted(request)} for <@${request.requesterId}>`
+          : `**Request closed:** ${wanted(request)} for <@${request.requesterId}> is marked done`) +
+          (request.crafter && request.deliverTo
+            ? `. It goes to ${request.deliverTo}.`
+            : '.'),
         [request.requesterId],
+      )
+    else if (request.crafterId)
+      await postToChannel(
+        `**Received:** ${viewer.name} has ${wanted(request)}. Thanks, <@${request.crafterId}>.`,
+        [request.crafterId],
+      )
+  })
+
+/**
+ * The requester says a finished request reached them. Optional: the request
+ * was already done without it.
+ */
+export const receiveRequest = createServerFn({ method: 'POST' })
+  .validator(requestId)
+  .handler(async ({ data }) => {
+    const viewer = requireMember()
+    const { count } = await prisma.craftRequest.updateMany({
+      where: {
+        id: data.id,
+        status: 'done',
+        receivedAt: null,
+        requesterId: viewer.id,
+      },
+      data: { receivedAt: new Date() },
+    })
+    if (count === 0)
+      throw new Error('That request is not one you are waiting to receive.')
+    const request = await prisma.craftRequest.findUniqueOrThrow({
+      where: { id: data.id },
+    })
+    if (request.crafterId)
+      await postToChannel(
+        `**Received:** ${viewer.name} has ${wanted(request)}. Thanks, <@${request.crafterId}>.`,
+        [request.crafterId],
       )
   })
 

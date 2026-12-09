@@ -381,3 +381,44 @@ test("a guildmate's own copy of the addon gives a level and recipes", async () =
     Tailoring: { skill: 190, source: 'oneforall', recipes: [LINEN_BAG] },
   })
 })
+
+test('the message of the day comes with the roster, and an older addon keeps it', async () => {
+  const at = Math.floor(Date.now() / 1000) - 60
+  await ingest(
+    {
+      guild,
+      bank: {},
+      roster: {
+        ...roster(at, 'Hamuul', 'Jaina', 'Cairne'),
+        motd: ' Raid Thursday. Bring flasks. ',
+      },
+    },
+    'test',
+  )
+  assert.equal(
+    (await prisma.guild.findUniqueOrThrow({ where: { id: 1 } })).motd,
+    'Raid Thursday. Bring flasks.',
+  )
+  // A roster from an addon that does not send one leaves it alone.
+  await ingest(
+    { guild, bank: {}, roster: roster(at + 10, 'Hamuul', 'Jaina', 'Cairne') },
+    'test',
+  )
+  assert.equal(
+    (await prisma.guild.findUniqueOrThrow({ where: { id: 1 } })).motd,
+    'Raid Thursday. Bring flasks.',
+  )
+  // An empty one clears it.
+  await ingest(
+    {
+      guild,
+      bank: {},
+      roster: { ...roster(at + 20, 'Hamuul', 'Jaina', 'Cairne'), motd: '' },
+    },
+    'test',
+  )
+  assert.equal(
+    (await prisma.guild.findUniqueOrThrow({ where: { id: 1 } })).motd,
+    '',
+  )
+})

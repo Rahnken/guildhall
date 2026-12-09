@@ -68,8 +68,8 @@ function Settings() {
     })
 
   return (
-    <div className="space-y-4">
-      <Card title="Public page and colours" className="max-w-2xl">
+    <div className="grid items-start gap-4 lg:grid-cols-2">
+      <Card title="Public page and colours">
         {/* Shows unsaved colour picks straight away; saving makes them stick. */}
         <style dangerouslySetInnerHTML={{ __html: themeCss(colors) }} />
         <p className="mb-4 text-sm text-stone-400">
@@ -179,8 +179,10 @@ function Settings() {
           <ErrorText error={error} />
         </form>
       </Card>
-      <RaidTemplates />
-      <RaidsInDiscord />
+      <div className="space-y-4">
+        <RaidsInDiscord />
+        <RaidTemplates />
+      </div>
     </div>
   )
 }
@@ -193,7 +195,7 @@ const NUMBERS = [
 function RaidTemplates() {
   const { templates } = Route.useLoaderData()
   return (
-    <Card title="Raid templates" className="max-w-2xl">
+    <Card title="Raid templates">
       <p className="mb-4 text-sm text-stone-400">
         The raid setups offered when adding an event: how many tanks, healers
         and damage the group needs, and the lowest level that can sign up (0 for
@@ -217,7 +219,7 @@ function RaidsInDiscord() {
   const [minutes, setMinutes] = useState(String(raids.reminderMinutes))
   const [saved, setSaved] = useState(false)
   return (
-    <Card title="Raids in Discord" className="max-w-2xl">
+    <Card title="Raids in Discord">
       <p className="mb-4 text-sm text-stone-400">
         Each raid gets one post in this channel, kept up to date, with buttons
         to reply from Discord. The roster being published, someone picked

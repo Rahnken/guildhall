@@ -16,6 +16,8 @@ model Guild {
   faction    String    @default("")
   rosterAt   DateTime?
   rosterBy   String    @default("")
+  /// The guild's message of the day in game, as of the last roster upload.
+  motd       String    @default("")
   bankCopper BigInt?
   /// When the game's guild profession list was last read by an uploader's
   /// addon, and by which character.
@@ -119,6 +121,9 @@ model CraftRequest {
   note         String   @default("")
   /// open, accepted (someone is making it), done or cancelled.
   status       String   @default("open")
+  /// When the requester said it reached them. Optional: a request is done
+  /// without it.
+  receivedAt   DateTime?
   requesterId  String
   requester    Member   @relation("requested", fields: [requesterId], references: [id], onDelete: Cascade)
   /// The crafter it was addressed to, if the requester picked one.

@@ -48,6 +48,7 @@ function GetGuildRosterShowOffline() return showOffline end
 local tradeStale = false
 function SetGuildRosterShowOffline(v) showOffline = v; toggles = toggles + 1; if v then tradeStale = false end end
 function GuildRoster() requests = requests + 1 end
+function GetGuildRosterMOTD() return "Raid Thursday. Bring flasks." end
 function GetCurrentGuildBankTab() return 2 end
 function GetNumGuildBankTabs() return 3 end
 function GetGuildBankTabInfo(t) return "Materials", "icon", true end
@@ -149,6 +150,7 @@ assert(MankriksFluffersDB.addonVersion == "9.9.9", "the addon writes down its ow
 assert(showOffline == true, "should have shown offline members")
 fire("GUILD_ROSTER_UPDATE")           -- full list now
 assert(#g.roster == 5, "full roster saved")
+assert(g.motd == "Raid Thursday. Bring flasks.", "the message of the day is saved with the roster")
 assert(showOffline == false, "setting restored")
 fire("GUILD_ROSTER_UPDATE")           -- the update caused by restoring: throttled
 assert(toggles == 3, "no toggle loop (on for the roster, set again for the professions, off), got " .. toggles)

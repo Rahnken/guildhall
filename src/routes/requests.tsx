@@ -13,7 +13,9 @@ import {
   cancelRequest,
   completeRequest,
   getRequests,
+  receiveRequest,
   releaseRequest,
+  reopenRequest,
 } from '../server/requests.functions'
 
 export const Route = createFileRoute('/requests')({
@@ -147,6 +149,11 @@ function RequestRow({
             <span className={cx('rounded px-1.5 text-xs', status.className)}>
               {status.label}
             </span>
+            {request.status === 'done' && request.receivedAt && (
+              <span className="rounded bg-emerald-500/15 px-1.5 text-xs text-emerald-300">
+                Received
+              </span>
+            )}
             {request.askedMe && request.status === 'open' && (
               <span className="rounded bg-amber-500 px-1.5 text-xs font-medium text-(--on-amber)">
                 Asked you
@@ -184,12 +191,19 @@ function RequestRow({
                 I’ll make it
               </Button>
             )}
-            {request.status === 'accepted' &&
-              (request.makingIt || request.mine || officer) && (
-                <Button disabled={busy} onClick={() => act(completeRequest)}>
-                  {request.mine ? 'I got it' : 'Done'}
-                </Button>
-              )}
+            {/* Being made: the crafter, the requester or an officer finishes
+                it. Still open: the requester got it some other way. */}
+            {((request.status === 'accepted' && request.makingIt) ||
+              request.mine ||
+              officer) && (
+              <Button
+                variant={request.status === 'open' ? 'ghost' : 'primary'}
+                disabled={busy}
+                onClick={() => act(completeRequest)}
+              >
+                {request.mine ? 'I got it' : 'Done'}
+              </Button>
+            )}
             {request.status === 'accepted' && request.makingIt && (
               <Button
                 variant="ghost"
@@ -199,6 +213,18 @@ function RequestRow({
                 Can’t make it
               </Button>
             )}
+            {request.status === 'accepted' &&
+              !request.makingIt &&
+              (request.mine || officer) && (
+                <Button
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => act(reopenRequest)}
+                  title="Put it back for anyone to make"
+                >
+                  Reopen
+                </Button>
+              )}
             {(request.mine || officer) && (
               <Button
                 variant="danger"
@@ -208,6 +234,18 @@ function RequestRow({
                 Cancel
               </Button>
             )}
+          </div>
+        )}
+        {request.status === 'done' && request.mine && !request.receivedAt && (
+          <div className="flex shrink-0">
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => act(receiveRequest)}
+              title="Optional: lets the crafter know it arrived"
+            >
+              I received it
+            </Button>
           </div>
         )}
       </div>

@@ -138,6 +138,13 @@ local function guildRecord()
     return guild
 end
 
+-- Calls a client function that may not exist or may fail; nil either way.
+local function try(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, a, b, c, d = pcall(fn, ...)
+    if ok then return a, b, c, d end
+end
+
 -- Tells Button.lua that something about a profession is new since the game
 -- last saved, so it can offer to save.
 local function changed(name, what)
@@ -249,6 +256,10 @@ local function scanRoster(force)
     guild.total = total
     guild.rosterAt = time()
     guild.rosterBy = playerName()
+    -- The guild's message of the day, for the website's front page.
+    local motd = try(GetGuildRosterMOTD)
+    guild.motd = type(motd) == "string" and motd or ""
+
     lastScan = time()
     log("Roster saved: " .. total .. " members.")
     if shared.pruneHeard then shared.pruneHeard() end
@@ -357,13 +368,6 @@ local function professionRecord(character, name)
         character.professions[name] = profession
     end
     return profession
-end
-
--- Calls a client function that may not exist or may fail; nil either way.
-local function try(fn, ...)
-    if type(fn) ~= "function" then return nil end
-    local ok, a, b, c, d = pcall(fn, ...)
-    if ok then return a, b, c, d end
 end
 
 -- Reads profession levels, which needs no window open. Clients differ in

@@ -31,6 +31,15 @@ export function lastSeen(online: boolean, hours: number | null): string {
   return `${Math.floor(hours / 24)}d ago`
 }
 
+/**
+ * A character's page on the game's Armory. The name is lower-cased with
+ * hyphens for spaces: "Rahn Ken" is rahn-ken, "Ðr Ðoðm" is ðr-ðoðm.
+ */
+export const armoryUrl = (name: string): string =>
+  `https://worldofwarcraft.blizzard.com/en-us/forever/us/armory/character/${encodeURIComponent(
+    name.trim().toLocaleLowerCase().replace(/\s+/g, '-'),
+  )}`
+
 export function gold(copper: number): string {
   return `${Math.floor(copper / 10000).toLocaleString('en-US')}g`
 }

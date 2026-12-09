@@ -1,4 +1,5 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
+import { useSyncExternalStore } from 'react'
 
 import { Card } from '../components/ui'
 import emblem from '../data/emblem.json'
@@ -24,7 +25,33 @@ export const Route = createFileRoute('/')({
   component: Home,
 })
 
+/** False on the server and for the first render, so both draw the same. */
+const useInBrowser = () =>
+  useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  )
+
+/** In the reader's own time zone once in the browser; UTC until then. */
+const startText = (date: Date | string, inBrowser: boolean) =>
+  new Date(date).toLocaleString(inBrowser ? undefined : 'en-CA', {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    ...(inBrowser ? {} : { timeZone: 'UTC', timeZoneName: 'short' }),
+  })
+
+const REPLY: Record<string, string | undefined> = {
+  going: 'You are going.',
+  maybe: 'You said maybe.',
+  out: 'You said you can’t make it.',
+}
+
 function Home() {
+  const inBrowser = useInBrowser()
   const { site } = Route.useRouteContext()
   const overview = Route.useLoaderData()
   const { error } = Route.useSearch()
@@ -99,20 +126,38 @@ function Home() {
       <Card className="md:col-span-3">
         <div className="flex items-center gap-6 px-2 py-1">
           <div className="min-w-0 flex-1">
-            <p className="text-2xl font-semibold text-stone-50">{site.name}</p>
-            <p className="mt-1 text-sm text-stone-400">
-              <span className="text-lg font-semibold text-stone-100">
-                {overview.members}
-              </span>{' '}
-              members{overview.realm ? ` on ${overview.realm}` : ''}
+            <p className="flex flex-wrap items-baseline gap-x-3 text-2xl font-semibold text-stone-50">
+              {site.name}
+              <span className="text-sm font-normal text-stone-400">
+                <span className="text-lg font-semibold text-stone-100">
+                  {overview.members}
+                </span>{' '}
+                members
+              </span>
             </p>
+            {overview.motd && (
+              <div className="mt-3 max-w-prose rounded border-l-2 border-amber-500 bg-stone-900/60 px-3 py-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-stone-400">
+                  Guild message of the day
+                </p>
+                <p className="mt-0.5 whitespace-pre-line text-sm text-stone-100">
+                  {overview.motd}
+                </p>
+              </div>
+            )}
             {site.description && (
               <p className="mt-3 max-w-prose whitespace-pre-line text-sm text-stone-300">
                 {site.description}
               </p>
             )}
-            <p className="mt-3 text-xs text-stone-500">
-              Roster updated {when(overview.rosterAt)}
+            <p className="mt-3 text-sm">
+              <Link to="/addon" className="text-sky-300 hover:underline">
+                Get the guild’s addon
+              </Link>
+              <span className="text-stone-500">
+                {' '}
+                · it tells the guild what you can make
+              </span>
             </p>
           </div>
           {/* The guild's tabard, once `npm run emblem:build` has drawn it. */}
@@ -137,9 +182,10 @@ function Home() {
         >
           <p className="text-3xl font-semibold">{overview.online.length}</p>
           <p className="text-sm text-stone-400">
-            online when the roster was saved
+            online when the roster was updated
             {age !== null && `, ${ago(age)}`}
           </p>
+          <p className="text-xs text-stone-500">{when(overview.rosterAt)}</p>
           {overview.online.length > 0 && (
             <ul className="mt-3 min-h-0 flex-1 space-y-1 overflow-y-auto pr-1 text-sm [scrollbar-color:var(--color-stone-600)_transparent]">
               {overview.online.map((c) => (
@@ -180,54 +226,90 @@ function Home() {
           </ol>
         </Card>
       </div>
-      <Card
-        title="Open requests"
-        actions={
-          <Link to="/requests" className="text-xs text-sky-300 hover:underline">
-            See all
-          </Link>
-        }
-      >
-        <p className="text-3xl font-semibold">{overview.openRequests}</p>
-        <p className="text-sm text-stone-400">
-          waiting for someone to make{' '}
-          {overview.openRequests === 1 ? 'it' : 'them'}
-        </p>
-        {overview.requests.length > 0 && (
-          <ul className="mt-3 space-y-2 text-sm">
-            {overview.requests.map((request) => (
-              <li key={request.id} className="flex items-center gap-2">
-                {request.icon ? (
-                  <img
-                    src={`/icons/${request.icon}.webp`}
-                    alt=""
-                    width={24}
-                    height={24}
-                    loading="lazy"
-                    className="shrink-0 rounded border border-stone-700 bg-stone-900"
-                  />
+      <div className="space-y-4">
+        <Card
+          title="Next event"
+          actions={
+            <Link to="/events" className="text-xs text-sky-300 hover:underline">
+              All events
+            </Link>
+          }
+        >
+          {overview.nextEvent ? (
+            <>
+              <p className="text-lg font-semibold text-stone-100">
+                {overview.nextEvent.title}
+              </p>
+              <p className="text-sm text-stone-300">
+                {startText(overview.nextEvent.startsAt, inBrowser)}
+              </p>
+              <p className="mt-1 text-sm text-stone-400">
+                {overview.nextEvent.going} going.{' '}
+                {overview.nextEvent.reply ? (
+                  (REPLY[overview.nextEvent.reply] ?? '')
                 ) : (
-                  <span className="size-6 shrink-0 rounded border border-stone-700 bg-stone-900" />
+                  <Link to="/events" className="text-sky-300 hover:underline">
+                    Say if you are coming
+                  </Link>
                 )}
-                <span className="min-w-0">
-                  <span className="block truncate text-stone-100">
-                    {request.quantity > 1 && `${request.quantity}× `}
-                    {request.name}
-                  </span>
-                  <span className="block truncate text-xs text-stone-400">
-                    {request.profession} · for {request.requester}
-                  </span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-        {overview.openRequests > overview.requests.length && (
-          <p className="mt-2 text-xs text-stone-500">
-            and {overview.openRequests - overview.requests.length} more
+              </p>
+            </>
+          ) : (
+            <p className="text-sm text-stone-400">Nothing is planned yet.</p>
+          )}
+        </Card>
+        <Card
+          title="Open requests"
+          actions={
+            <Link
+              to="/requests"
+              className="text-xs text-sky-300 hover:underline"
+            >
+              See all
+            </Link>
+          }
+        >
+          <p className="text-3xl font-semibold">{overview.openRequests}</p>
+          <p className="text-sm text-stone-400">
+            waiting for someone to make{' '}
+            {overview.openRequests === 1 ? 'it' : 'them'}
           </p>
-        )}
-      </Card>
+          {overview.requests.length > 0 && (
+            <ul className="mt-3 space-y-2 text-sm">
+              {overview.requests.map((request) => (
+                <li key={request.id} className="flex items-center gap-2">
+                  {request.icon ? (
+                    <img
+                      src={`/icons/${request.icon}.webp`}
+                      alt=""
+                      width={24}
+                      height={24}
+                      loading="lazy"
+                      className="shrink-0 rounded border border-stone-700 bg-stone-900"
+                    />
+                  ) : (
+                    <span className="size-6 shrink-0 rounded border border-stone-700 bg-stone-900" />
+                  )}
+                  <span className="min-w-0">
+                    <span className="block truncate text-stone-100">
+                      {request.quantity > 1 && `${request.quantity}× `}
+                      {request.name}
+                    </span>
+                    <span className="block truncate text-xs text-stone-400">
+                      {request.profession} · for {request.requester}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {overview.openRequests > overview.requests.length && (
+            <p className="mt-2 text-xs text-stone-500">
+              and {overview.openRequests - overview.requests.length} more
+            </p>
+          )}
+        </Card>
+      </div>
     </div>
   )
 }

@@ -11,6 +11,7 @@ import {
 } from './characters.server'
 import { config } from './config.server'
 import { recipeBySpell, recipeIcon } from './crafting.server'
+import { listedEvents } from './events.server'
 import { IngestRefused, ingest, summarize } from './ingest.server'
 import { getViewer, requireMember, requireOfficer } from './session.server'
 
@@ -73,8 +74,8 @@ export const saveSettings = createServerFn({ method: 'POST' })
 
 export const getOverview = createServerFn({ method: 'GET' }).handler(
   async () => {
-    requireMember()
-    const [guild, characters, tabs, waiting] = await Promise.all([
+    const viewer = requireMember()
+    const [guild, characters, tabs, waiting, events] = await Promise.all([
       prisma.guild.findUnique({ where: { id: 1 } }),
       prisma.character.findMany({
         where: IN_GUILD,
@@ -88,13 +89,27 @@ export const getOverview = createServerFn({ method: 'GET' }).handler(
         orderBy: { createdAt: 'desc' },
         include: { requester: true },
       }),
+      listedEvents(),
     ])
+    const next = events.find((e) => !e.cancelled && e.startsAt > new Date())
     const byClass = new Map<string, number>()
     for (const c of characters)
       byClass.set(c.classToken, (byClass.get(c.classToken) ?? 0) + 1)
     return {
-      realm: guild?.realm ?? null,
       rosterAt: guild?.rosterAt ?? null,
+      /** The guild's message of the day in game; empty when there is none. */
+      motd: guild?.motd ?? '',
+      /** The next thing planned, if anything is. */
+      nextEvent: next
+        ? {
+            title: next.title,
+            startsAt: next.startsAt,
+            going: next.signups.filter((s) => s.reply === 'going').length,
+            /** The viewer's own answer: going, maybe, out, or null. */
+            reply:
+              next.signups.find((s) => s.memberId === viewer.id)?.reply ?? null,
+          }
+        : null,
       /** The server's clock, so "12 min ago" reads the same on both sides. */
       now: Date.now(),
       members: characters.length,

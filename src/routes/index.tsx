@@ -11,6 +11,9 @@ const ERRORS: Record<string, string> = {
   failed: 'Discord sign-in did not complete. Try again.',
 }
 
+const signIn =
+  'rounded border border-stone-700 px-5 py-2.5 font-medium text-stone-200 hover:bg-stone-800'
+
 export const Route = createFileRoute('/')({
   validateSearch: (search: Record<string, unknown>): { error?: string } => ({
     error: typeof search.error === 'string' ? search.error : undefined,
@@ -50,12 +53,21 @@ function Home() {
               Request to join
             </a>
           )}
-          <a
-            href="/auth/discord"
-            className="rounded border border-stone-700 px-5 py-2.5 font-medium text-stone-200 hover:bg-stone-800"
-          >
-            Member sign in
-          </a>
+          {site.devLogin ? (
+            // Local development: no Discord, pick who to be.
+            <>
+              <a href="/auth/discord?as=officer" className={signIn}>
+                Dev officer sign in
+              </a>
+              <a href="/auth/discord?as=member" className={signIn}>
+                Dev member sign in
+              </a>
+            </>
+          ) : (
+            <a href="/auth/discord" className={signIn}>
+              Member sign in
+            </a>
+          )}
         </div>
       </div>
     )

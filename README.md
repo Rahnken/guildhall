@@ -119,7 +119,7 @@ npm run db:generate
 npm run dev                     # http://localhost:3000
 ```
 
-With `DEV_LOGIN="1"` in `.env.local`, "Member sign in" signs you in as an officer without Discord. This only works outside production.
+With `DEV_LOGIN="1"` in `.env.local`, the sign-in button becomes two, "Dev officer sign in" and "Dev member sign in", which sign you in as an officer or as a member who is not one, without Discord. This only works outside production; with `DEV_LOGIN="0"` the one "Member sign in" button goes through Discord as on the live site.
 
 After any change to `prisma/schema.prisma`, run `npm run db:migrate -- --name <change>` and restart `npm run dev`.
 

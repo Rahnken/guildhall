@@ -95,6 +95,15 @@ function RootComponent() {
                   Sign out
                 </a>
               </>
+            ) : site.devLogin ? (
+              <>
+                <a href="/auth/discord?as=officer" className={link}>
+                  Dev officer
+                </a>
+                <a href="/auth/discord?as=member" className={link}>
+                  Dev member
+                </a>
+              </>
             ) : (
               <a href="/auth/discord" className={link}>
                 Member sign in

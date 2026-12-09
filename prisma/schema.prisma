@@ -172,7 +172,12 @@ model Event {
   rosterChangedAt DateTime?
   /// For a weekly event, last week's occurrence, to copy its roster from.
   previousId  Int?
-  /// The raid's post in Discord, once there is one; both empty before.
+  /// Whether an event that is not a raid gets a post in Discord to reply
+  /// from. A raid always has one.
+  postInDiscord Boolean @default(false)
+  /// The channel for the post; empty for the raids channel in the settings.
+  postChannelId String  @default("")
+  /// The event's post in Discord, once there is one; both empty before.
   discordChannelId String @default("")
   discordMessageId String @default("")
   /// When the post's buttons were taken off, after the raid.

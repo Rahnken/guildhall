@@ -8,7 +8,7 @@
  * channel nothing is sent, and a failed call never fails what caused it.
  */
 import { prisma } from '#/db'
-import { GROUP_SIZE, ROLES, raidSize } from '#/lib/events'
+import { GROUP_SIZE, ROLES, postedInDiscord, raidSize } from '#/lib/events'
 import {
   changedNotice,
   publishedNotice,
@@ -51,6 +51,10 @@ export async function answerEvent(
   ])
   if (!event) throw new Refused('That event is gone.')
   if (event.cancelled) throw new Refused('That event has been cancelled.')
+  // A raid is planned from characters and roles; anything else only needs
+  // to know who is coming.
+  if (raidSize(event) > 0 && answer.reply !== 'out' && offered.length === 0)
+    throw new Refused('Pick a character and a role.')
   if (event.startsAt < listedSince(new Date()))
     throw new Refused('That event is over.')
   for (const offer of offered) {
@@ -195,8 +199,34 @@ const BUTTONS: Array<{ reply: Reply; label: string; style: number }> = [
   { reply: 'out', label: 'Can’t make it', style: 4 },
 ]
 
-/** What the raid's post says and offers; `open` is whether replies are still taken. */
+/** Who is coming to an event that is not a raid: names, and a character if they gave one. */
+function plainFields(event: Raid) {
+  const who = (s: Raid['signups'][number]) =>
+    s.member.name +
+    (s.offers.length > 0 ? ` (${s.offers[0].character.name})` : '')
+  const going = event.signups.filter((s) => s.reply === 'going')
+  const maybe = event.signups.filter((s) => s.reply === 'maybe')
+  return [
+    {
+      name: `Going · ${going.length}`,
+      value: lines(going.map(who)),
+      inline: true,
+    },
+    ...(maybe.length > 0
+      ? [
+          {
+            name: `Maybe · ${maybe.length}`,
+            value: lines(maybe.map(who)),
+            inline: true,
+          },
+        ]
+      : []),
+  ]
+}
+
+/** What an event's post says and offers; `open` is whether replies are still taken. */
 export function raidPost(event: Raid, open: boolean) {
+  const raid = raidSize(event) > 0
   const at = Math.floor(event.startsAt.getTime() / 1000)
   const published = event.rosterPublishedAt !== null
   const offering = event.signups.filter((s) => s.offers.length > 0)
@@ -208,7 +238,8 @@ export function raidPost(event: Raid, open: boolean) {
     `${s.offers[0].character.name} (${roleLabel(s.offers[0].role)})`
 
   const fields: Array<{ name: string; value: string; inline?: boolean }> = []
-  if (published) {
+  if (!raid) fields.push(...plainFields(event))
+  else if (published) {
     const groups = Math.ceil(raidSize(event) / GROUP_SIZE)
     for (let g = 0; g < groups; g++) {
       const places = event.slots.filter(
@@ -260,9 +291,11 @@ export function raidPost(event: Raid, open: boolean) {
     event.cancelled ? '**Cancelled.**' : '',
     event.description.slice(0, 1000),
     event.minLevel > 0 ? `Level ${event.minLevel} and up.` : '',
-    published
-      ? `**Roster:** ${needs}`
-      : 'Reply below. An officer picks the roster from the replies.',
+    !raid
+      ? 'Press a button below to say if you are coming.'
+      : published
+        ? `**Roster:** ${needs}`
+        : 'Reply below. An officer picks the roster from the replies.',
   ]
     .filter(Boolean)
     .join('\n\n')
@@ -270,7 +303,10 @@ export function raidPost(event: Raid, open: boolean) {
   return {
     embeds: [
       {
-        title: `${event.title} · ${raidSize(event)} players`.slice(0, 250),
+        title: (raid
+          ? `${event.title} · ${raidSize(event)} players`
+          : event.title
+        ).slice(0, 250),
         url: `${config.publicUrl}/events/${event.id}`,
         description,
         color: event.cancelled ? 0x57534e : 0xf59e0b,
@@ -325,10 +361,20 @@ async function sync(id: number): Promise<void> {
   if (!config.discord.botToken) return
   const event = await loadRaid(id)
   if (!event) return
-  if (raidSize(event) === 0) {
-    // No longer a raid.
+  if (!postedInDiscord(event)) {
+    // No longer a raid, or no longer to be posted.
     if (event.discordMessageId) await removeRaidPost(event)
     return
+  }
+  const channelId = event.postChannelId || (await raidSettings()).channelId
+  if (
+    event.discordMessageId &&
+    channelId &&
+    channelId !== event.discordChannelId
+  ) {
+    // Moved to another channel: the old post goes, a new one is made below.
+    await removeRaidPost(event)
+    event.discordMessageId = ''
   }
   const over = event.startsAt < listedSince(new Date())
   const body = raidPost(event, !over)
@@ -354,7 +400,6 @@ async function sync(id: number): Promise<void> {
       return
     }
   }
-  const { channelId } = await raidSettings()
   if (over || !channelId) return
   const message = await asBot<{ id: string }>(
     'POST',
@@ -478,9 +523,9 @@ export async function raidTick(now = new Date()): Promise<void> {
   const settings = await raidSettings()
 
   // listedEvents also makes next week's copy of a weekly raid.
-  const listed = (await listedEvents(now)).filter((e) => raidSize(e) > 0)
-  if (settings.channelId)
-    for (const event of listed)
+  const listed = (await listedEvents(now)).filter(postedInDiscord)
+  for (const event of listed)
+    if (settings.channelId || event.postChannelId)
       if (!event.discordMessageId) await syncRaidPost(event.id)
 
   if (settings.reminderMinutes > 0) {

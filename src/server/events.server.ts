@@ -39,6 +39,8 @@ async function rollOver(now: Date): Promise<void> {
           healers: event.healers,
           damage: event.damage,
           minLevel: event.minLevel,
+          postInDiscord: event.postInDiscord,
+          postChannelId: event.postChannelId,
           previousId: event.id,
         },
       })
@@ -158,6 +160,8 @@ export async function eventsFor(
         healers: event.healers,
         damage: event.damage,
         minLevel: event.minLevel,
+        postInDiscord: event.postInDiscord,
+        postChannelId: viewer.officer ? event.postChannelId : '',
         weekly: event.previousId !== null,
         attendanceAt: viewer.officer ? event.attendanceAt : null,
         rosterPublished: published,

@@ -106,6 +106,16 @@ export const deleteRaidTemplate = createServerFn({ method: 'POST' })
     await prisma.raidTemplate.deleteMany({ where: { id: data.id } })
   })
 
+/** A Discord channel id someone pasted, or '' for none. */
+function readChannelId(v: unknown): string {
+  const id = text(v, 30)
+  if (id && !/^\d{15,25}$/.test(id))
+    throw new Error(
+      'The channel id is a long number: right-click the channel in Discord and choose Copy Channel ID.',
+    )
+  return id
+}
+
 /** Creates an event, or changes one when given its id. Officers only. */
 export const saveEvent = createServerFn({ method: 'POST' })
   .validator((data: unknown) => {
@@ -133,6 +143,8 @@ export const saveEvent = createServerFn({ method: 'POST' })
       startsAt,
       timeZone: isTimeZone(timeZone) ? timeZone : 'UTC',
       repeats: d.repeats === true,
+      postInDiscord: d.postInDiscord === true,
+      postChannelId: readChannelId(d.postChannelId),
     }
   })
   .handler(async ({ data }) => {
@@ -213,7 +225,6 @@ export const respondToEvent = createServerFn({ method: 'POST' })
       return { characterId: characterId as number, role }
     })
     if (d.reply !== 'out') {
-      if (offers.length === 0) throw new Error('Pick a character and a role.')
       if (offers.length > MAX_OFFERS)
         throw new Error(`${MAX_OFFERS} options at most.`)
       const seen = new Set(offers.map((o) => `${o.characterId} ${o.role}`))
@@ -362,11 +373,6 @@ export const getRaidSettings = createServerFn({ method: 'GET' }).handler(
 export const saveRaidSettings = createServerFn({ method: 'POST' })
   .validator((data: unknown) => {
     const d = record(data)
-    const channelId = text(d.channelId, 30)
-    if (channelId && !/^\d{15,25}$/.test(channelId))
-      throw new Error(
-        'The channel id is a long number: right-click the channel in Discord and choose Copy Channel ID.',
-      )
     const reminderMinutes = Number(d.reminderMinutes ?? 0)
     if (
       !Number.isInteger(reminderMinutes) ||
@@ -374,7 +380,7 @@ export const saveRaidSettings = createServerFn({ method: 'POST' })
       reminderMinutes > 24 * 60
     )
       throw new Error('The reminder is a whole number of minutes, up to a day.')
-    return { channelId, reminderMinutes }
+    return { channelId: readChannelId(d.channelId), reminderMinutes }
   })
   .handler(async ({ data }) => {
     requireOfficer()

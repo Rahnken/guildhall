@@ -1,8 +1,10 @@
 /**
- * The buttons on a raid's post in Discord. Going or Maybe asks which
- * character and which role, privately, and saves the reply; alternates and
- * notes are added on the site. Nothing is remembered between presses: each
- * button carries what was chosen so far in its custom id.
+ * The buttons on an event's post in Discord. For a raid, Going or Maybe asks
+ * which character and which role, privately, and saves the reply. For any
+ * other event one press is the whole reply, with no character needed, and
+ * saying which character is an optional second step. Alternates and notes
+ * are added on the site. Nothing is remembered between presses: each button
+ * carries what was chosen so far in its custom id.
  *
  *   raid:<event>:<reply>                      a button on the post
  *   raid:<event>:<reply>:pick                 "change character or role"
@@ -10,7 +12,7 @@
  *   raid:<event>:<reply>:r:<character>:<role> a role button
  */
 import { prisma } from '#/db'
-import { REPLIES, ROLES, isReply, isRole } from '#/lib/events'
+import { REPLIES, ROLES, isReply, isRole, raidSize } from '#/lib/events'
 import { className } from '#/lib/format'
 import { IN_GUILD } from './characters.server'
 import { config } from './config.server'
@@ -51,7 +53,7 @@ const row = (components: Array<Component>) => ({ type: 1, components })
 const replyWord = (reply: Reply) =>
   REPLIES.find((r) => r.key === reply)?.label.toLowerCase() ?? reply
 
-/** Answers a press of one of a raid's buttons or menus. */
+/** Answers a press of one of an event's buttons or menus. */
 export async function pressRaidButton(interaction: Interaction) {
   const parts: Array<string | undefined> = (
     interaction.data?.custom_id ?? ''
@@ -70,17 +72,17 @@ export async function pressRaidButton(interaction: Interaction) {
     memberRoleIds.length > 0 &&
     !roles.some((r) => memberRoleIds.includes(r) || officerRoleIds.includes(r))
   )
-    return message(update, 'Raids are for members of the guild.')
+    return message(update, 'Events are for members of the guild.')
   const who = {
     id: user.id,
     name: interaction.member?.nick ?? user.global_name ?? user.username,
   }
-  const site = `${config.publicUrl}/events`
+  const site = `${config.publicUrl}/events/${eventId}`
 
   try {
     if (reply === 'out') {
       await answerEvent(who, { eventId, reply, offers: [] })
-      return message(update, 'Got it: you can’t make it.')
+      return message(update, `Got it: you can’t make it. ${site}`)
     }
 
     const [event, characters, signup] = await Promise.all([
@@ -99,10 +101,36 @@ export async function pressRaidButton(interaction: Interaction) {
       return message(update, 'That event has been cancelled.')
     if (event.startsAt < listedSince(new Date()))
       return message(update, 'That event is over.')
+    const raid = raidSize(event) > 0
+    const kept = (signup?.offers ?? []).flatMap((o) =>
+      isRole(o.role) ? [{ characterId: o.characterId, role: o.role }] : [],
+    )
+    // Not a raid: the press is the whole reply. Whatever character was
+    // offered before is kept, and offering one is up to them.
+    if (!raid && stage === undefined) {
+      await answerEvent(who, { eventId, reply, offers: kept })
+      return message(
+        update,
+        `You are down as **${replyWord(reply)}** for **${event.title}**. To add a note, open ${site}`,
+        [
+          row([
+            {
+              type: 2,
+              style: 2,
+              label:
+                kept.length > 0 ? 'Change character' : 'Say which character',
+              custom_id: `raid:${eventId}:${reply}:pick`,
+            },
+          ]),
+        ],
+      )
+    }
     if (characters.length === 0)
       return message(
         update,
-        'I don’t know which characters are yours yet. Type `/claim` and your character’s name, then press the button again.',
+        raid
+          ? 'I don’t know which characters are yours yet. Type `/claim` and your character’s name, then press the button again.'
+          : 'I don’t know which characters are yours yet. Type `/claim` and your character’s name first. Your reply is saved either way.',
       )
     const allowed = characters.filter((c) => c.level >= event.minLevel)
     if (allowed.length === 0)

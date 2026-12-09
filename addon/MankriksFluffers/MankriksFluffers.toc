@@ -6,6 +6,7 @@
 ## X-License: GPL-3.0-or-later
 ## IconTexture: Interface\AddOns\MankriksFluffers\icon
 ## X-Website: https://github.com/Rahnken/guildhall
+## X-Curse-Project-ID: 1862518
 ## SavedVariables: MankriksFluffersDB
 
 MankriksFluffers.lua

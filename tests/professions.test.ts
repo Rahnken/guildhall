@@ -207,6 +207,31 @@ test('a newer guild list sets levels and drops what is gone', async () => {
   assert.equal(older.professionsUpdated, 0)
 })
 
+test('a guild list whose levels are all 1 names professions, not levels', async () => {
+  // What the Forever client gives: level 1 for everyone, whatever it is.
+  const result = await ingest(
+    {
+      guild,
+      bank: {},
+      professions: {
+        capturedAt: T0 + 120,
+        capturedBy: 'Officer',
+        listed: ['Alchemy', 'Tailoring'],
+        members: [
+          { name: 'Cairne', profession: 'Alchemy', skill: 1 },
+          { name: 'Jaina', profession: 'Tailoring', skill: 1 },
+          { name: 'Hamuul', profession: 'Tailoring', skill: 1 },
+        ],
+      },
+    },
+    'test',
+  )
+  assert.equal(result.professionsUpdated, 1, 'only the new profession counts')
+  assert.equal((await professionsOf('Cairne')).Alchemy.skill, 75, 'kept')
+  assert.equal((await professionsOf('Jaina')).Tailoring.skill, 140, 'kept')
+  assert.equal((await professionsOf('Hamuul')).Tailoring.skill, 0, 'not known')
+})
+
 test("a character's own file wins when it is newer, not when older", async () => {
   const own = (at: number, skill: number) => ({
     characters: [

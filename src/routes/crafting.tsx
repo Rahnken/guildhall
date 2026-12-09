@@ -194,6 +194,40 @@ function Professions(props: { book: Book; onPick: (name: string) => void }) {
   )
 }
 
+const names = (crafters: Crafters[number]['crafters'], levels: boolean) =>
+  crafters.map((c, i) => (
+    <span key={c.character}>
+      {i > 0 && <span className="text-stone-600"> · </span>}
+      <span style={{ color: classColor(c.classToken) }}>{c.character}</span>
+      {levels && ` ${c.skill}`}
+    </span>
+  ))
+
+/**
+ * Who has a profession: those whose level is known, highest first, then the
+ * rest folded away. The game's guild list names most of the guild without a
+ * level, which is too many names to show at once.
+ */
+function Have({ crafters }: { crafters: Crafters[number]['crafters'] }) {
+  const known = crafters.filter((c) => c.skill > 0)
+  const others = crafters.filter((c) => c.skill === 0)
+  if (crafters.length === 0) return null
+  return (
+    <div className="mb-2 text-xs leading-relaxed text-stone-400">
+      {known.length > 0 && <p>{names(known, true)}</p>}
+      {others.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-stone-500 hover:text-stone-300">
+            {known.length > 0 ? `${others.length} more` : others.length} with
+            the profession, level not known
+          </summary>
+          <p>{names(others, false)}</p>
+        </details>
+      )}
+    </div>
+  )
+}
+
 function RecipeList(props: {
   book: Book
   have: Crafters[number]['crafters']
@@ -230,19 +264,7 @@ function RecipeList(props: {
           {book.recipes.length} recipes, {known} known in the guild
         </p>
       </div>
-      {props.have.length > 0 && (
-        <p className="mb-2 text-xs leading-relaxed text-stone-400">
-          {props.have.map((c, i) => (
-            <span key={c.character}>
-              {i > 0 && <span className="text-stone-600"> · </span>}
-              <span style={{ color: classColor(c.classToken) }}>
-                {c.character}
-              </span>{' '}
-              {c.skill}
-            </span>
-          ))}
-        </p>
-      )}
+      <Have crafters={props.have} />
       <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
         <Input
           placeholder="Search name or material…"
@@ -456,7 +478,7 @@ function RecipeDetail(props: {
                 )}
               </span>
               <span className="text-xs text-stone-500">
-                {detail.profession} {c.skill}
+                {detail.profession} {c.skill > 0 && c.skill}
               </span>
             </li>
           ))}
@@ -705,7 +727,8 @@ function RequestForm(props: {
           <option value="">Anyone who can make it</option>
           {askable.map((c) => (
             <option key={c.character} value={c.character}>
-              {c.player} ({c.character}, {c.skill})
+              {c.player} ({c.character}
+              {c.skill > 0 && `, ${c.skill}`})
             </option>
           ))}
         </Select>
@@ -805,15 +828,18 @@ function Gathering({ professions }: { professions: Crafters }) {
               {profession.name}
             </h3>
             <ul className="space-y-0.5 text-sm">
-              {profession.crafters.map((c) => (
-                <li key={c.character} className="flex justify-between gap-2">
-                  <span>
-                    <Crafter {...c} />
-                  </span>
-                  <span className="text-stone-400">{c.skill}</span>
-                </li>
-              ))}
+              {profession.crafters
+                .filter((c) => c.skill > 0)
+                .map((c) => (
+                  <li key={c.character} className="flex justify-between gap-2">
+                    <span>
+                      <Crafter {...c} />
+                    </span>
+                    <span className="text-stone-400">{c.skill}</span>
+                  </li>
+                ))}
             </ul>
+            <Have crafters={profession.crafters.filter((c) => c.skill === 0)} />
           </div>
         ))}
       </div>
@@ -856,7 +882,7 @@ function Mine({ mine }: { mine: Awaited<ReturnType<typeof getMyRecipes>> }) {
                 <td className="px-2 py-1.5 text-stone-200">{p.character}</td>
                 <td className="px-2 py-1.5 text-stone-300">{p.profession}</td>
                 <td className="px-2 py-1.5 text-stone-300">
-                  {p.skill}
+                  {p.skill > 0 ? p.skill : 'not known'}
                   {p.maxSkill > 0 && ` / ${p.maxSkill}`}
                 </td>
                 <td className="px-2 py-1.5 text-stone-400">

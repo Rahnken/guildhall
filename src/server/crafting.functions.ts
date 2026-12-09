@@ -12,12 +12,16 @@ import {
 } from './crafting.server'
 import { requireMember } from './session.server'
 
-/** Who has each profession, highest skill first. */
+/** Who has each profession, highest skill first; a skill of 0 is not known. */
 export const getCrafters = createServerFn({ method: 'GET' }).handler(
   async () => {
     requireMember()
     const rows = await prisma.profession.findMany({
-      orderBy: [{ name: 'asc' }, { skill: 'desc' }],
+      orderBy: [
+        { name: 'asc' },
+        { skill: 'desc' },
+        { character: { name: 'asc' } },
+      ],
       include: {
         character: { include: { member: true } },
         _count: { select: { recipes: true } },

@@ -12,7 +12,7 @@
  *   raid:<event>:<reply>:r:<character>:<role> a role button
  */
 import { prisma } from '#/db'
-import { REPLIES, ROLES, isReply, isRole, raidSize } from '#/lib/events'
+import { REPLIES, ROLES, isOver, isReply, isRole, raidSize } from '#/lib/events'
 import { className } from '#/lib/format'
 import { IN_GUILD } from './characters.server'
 import { config } from './config.server'
@@ -99,7 +99,7 @@ export async function pressRaidButton(interaction: Interaction) {
     if (!event) return message(update, 'That event is gone.')
     if (event.cancelled)
       return message(update, 'That event has been cancelled.')
-    if (event.startsAt < listedSince(new Date()))
+    if (isOver(event, listedSince(new Date())))
       return message(update, 'That event is over.')
     const raid = raidSize(event) > 0
     const kept = (signup?.offers ?? []).flatMap((o) =>

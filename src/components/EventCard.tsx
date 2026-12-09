@@ -6,7 +6,14 @@
 import { Link, useRouter } from '@tanstack/react-router'
 import { useState, useSyncExternalStore } from 'react'
 
-import { GROUP_SIZE, MAX_OFFERS, REPLIES, ROLES, raidSize } from '../lib/events'
+import {
+  GROUP_SIZE,
+  MAX_OFFERS,
+  NO_DATE,
+  REPLIES,
+  ROLES,
+  raidSize,
+} from '../lib/events'
 import { classColor, className } from '../lib/format'
 import {
   cancelEvent,
@@ -46,16 +53,18 @@ const useInBrowser = () =>
     () => false,
   )
 
-const startText = (date: Date | string, inBrowser: boolean) =>
-  new Date(date).toLocaleString(inBrowser ? undefined : 'en-CA', {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZoneName: 'short',
-    ...(inBrowser ? {} : { timeZone: 'UTC' }),
-  })
+const startText = (date: Date | string | null, inBrowser: boolean) =>
+  date === null
+    ? NO_DATE
+    : new Date(date).toLocaleString(inBrowser ? undefined : 'en-CA', {
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZoneName: 'short',
+        ...(inBrowser ? {} : { timeZone: 'UTC' }),
+      })
 
 /** When someone gave their answer, short: "Dec 6, 9:35 PM". */
 const repliedText = (date: Date | string, inBrowser: boolean) =>
@@ -112,7 +121,10 @@ export function EventForm({
   const [title, setTitle] = useState(event?.title ?? '')
   const [description, setDescription] = useState(event?.description ?? '')
   const [startsAt, setStartsAt] = useState(
-    event ? toInputValue(event.startsAt) : '',
+    event?.startsAt ? toInputValue(event.startsAt) : '',
+  )
+  const [undecided, setUndecided] = useState(
+    event ? event.startsAt === null : false,
   )
   const [repeats, setRepeats] = useState(event?.repeats ?? false)
   const [postInDiscord, setPostInDiscord] = useState(
@@ -131,16 +143,17 @@ export function EventForm({
 
   const save = () =>
     run(async () => {
-      const at = new Date(startsAt)
-      if (Number.isNaN(at.getTime())) throw new Error('Pick a date and time.')
+      const at = undecided ? null : new Date(startsAt)
+      if (at && Number.isNaN(at.getTime()))
+        throw new Error('Pick a date and time.')
       await saveEvent({
         data: {
           id: event?.id ?? null,
           title,
           description,
-          startsAt: at.toISOString(),
+          startsAt: at ? at.toISOString() : null,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-          repeats,
+          repeats: repeats && !undecided,
           postInDiscord,
           postChannelId,
           raid: from === 'none' ? null : setup,
@@ -181,12 +194,26 @@ export function EventForm({
         <Input
           id={id('starts')}
           type="datetime-local"
-          value={startsAt}
-          required
+          value={undecided ? '' : startsAt}
+          required={!undecided}
+          disabled={undecided}
           onChange={(e) => setStartsAt(e.target.value)}
         />
         <p className={hint}>
           In your own time zone. Everyone else sees it in theirs.
+        </p>
+        <label className="mt-2 flex items-center gap-2 text-sm text-stone-200">
+          <input
+            type="checkbox"
+            checked={undecided}
+            onChange={(e) => setUndecided(e.target.checked)}
+          />
+          Date not decided yet
+        </label>
+        <p className={hint}>
+          To see who is interested first. The event stays listed until you give
+          it a date, and everyone who said going or maybe is then told in
+          Discord, if it has a post there.
         </p>
       </div>
       <div>
@@ -265,7 +292,8 @@ export function EventForm({
         <label className="flex items-center gap-2 text-sm text-stone-200">
           <input
             type="checkbox"
-            checked={repeats}
+            checked={repeats && !undecided}
+            disabled={undecided}
             onChange={(e) => setRepeats(e.target.checked)}
           />
           Repeats every week
@@ -362,7 +390,10 @@ export function EventCard({
       await fn()
       await router.invalidate()
     })
-  const started = inBrowser && new Date(event.startsAt).getTime() < Date.now()
+  const started =
+    inBrowser &&
+    event.startsAt !== null &&
+    new Date(event.startsAt).getTime() < Date.now()
 
   if (editing)
     return (
@@ -407,6 +438,11 @@ export function EventCard({
             {started && !event.cancelled && (
               <span className={cx(badge, 'bg-emerald-500/15 text-emerald-300')}>
                 Started
+              </span>
+            )}
+            {event.startsAt === null && !event.cancelled && (
+              <span className={cx(badge, 'bg-sky-500/15 text-sky-300')}>
+                Gauging interest
               </span>
             )}
             {event.repeats && (

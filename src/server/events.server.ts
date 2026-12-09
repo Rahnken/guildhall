@@ -8,7 +8,12 @@
  * made the next time anyone looks.
  */
 import { prisma } from '#/db'
-import { LISTED_HOURS_AFTER_START, raidSize, weekLater } from '#/lib/events'
+import {
+  LISTED_HOURS_AFTER_START,
+  isOver,
+  raidSize,
+  weekLater,
+} from '#/lib/events'
 import { IN_GUILD } from './characters.server'
 import type { Prisma } from '#/generated/prisma/client.js'
 
@@ -18,6 +23,7 @@ async function rollOver(now: Date): Promise<void> {
     where: { repeats: true, startsAt: { lt: now } },
   })
   for (const event of started) {
+    if (!event.startsAt) continue
     let next = weekLater(event.startsAt, event.timeZone)
     while (next < now) next = weekLater(next, event.timeZone)
     await prisma.$transaction(async (tx) => {
@@ -68,12 +74,17 @@ const withReplies = {
   slots: { include: { character: true }, orderBy: { position: 'asc' } },
 } satisfies Prisma.EventInclude
 
-/** Events still to come or only just started, soonest first, with replies. */
+/**
+ * Events still to come or only just started, soonest first, with replies.
+ * Those with no date yet come last, and stay until they get one.
+ */
 export async function listedEvents(now = new Date()) {
   await rollOver(now)
   return prisma.event.findMany({
-    where: { startsAt: { gte: listedSince(now) } },
-    orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+    where: {
+      OR: [{ startsAt: null }, { startsAt: { gte: listedSince(now) } }],
+    },
+    orderBy: [{ startsAt: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
     include: withReplies,
   })
 }
@@ -159,7 +170,7 @@ export async function eventsFor(
         description: event.description,
         startsAt: event.startsAt,
         /** Long enough ago that replies are no longer taken. */
-        over: event.startsAt < since,
+        over: isOver(event, since),
         repeats: event.repeats,
         cancelled: event.cancelled,
         createdBy: event.createdBy,

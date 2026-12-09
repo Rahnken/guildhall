@@ -143,7 +143,9 @@ model Event {
   id          Int      @id @default(autoincrement())
   title       String
   description String   @default("")
-  startsAt    DateTime
+  /// Null while the date is not decided yet: the event is there to see who
+  /// is interested, and stays listed until it gets a date or is removed.
+  startsAt    DateTime?
   /// The time zone of the officer who set the time. A weekly event stays at
   /// the same hour on their clock when the clocks change.
   timeZone    String   @default("UTC")

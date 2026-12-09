@@ -91,7 +91,9 @@ export const getOverview = createServerFn({ method: 'GET' }).handler(
       }),
       listedEvents(),
     ])
-    const next = events.find((e) => !e.cancelled && e.startsAt > new Date())
+    const next = events.find(
+      (e) => !e.cancelled && e.startsAt && e.startsAt > new Date(),
+    )
     const byClass = new Map<string, number>()
     for (const c of characters)
       byClass.set(c.classToken, (byClass.get(c.classToken) ?? 0) + 1)
@@ -100,7 +102,7 @@ export const getOverview = createServerFn({ method: 'GET' }).handler(
       /** The guild's message of the day in game; empty when there is none. */
       motd: guild?.motd ?? '',
       /** The next thing planned, if anything is. */
-      nextEvent: next
+      nextEvent: next?.startsAt
         ? {
             id: next.id,
             title: next.title,

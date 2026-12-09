@@ -1,7 +1,7 @@
 /** Answers Discord slash commands; src/lib/commands.ts defines them. */
 import { prisma } from '#/db'
 import { ADDON_VERSION } from '#/lib/addonVersion'
-import { ROLES, raidSize } from '#/lib/events'
+import { NO_DATE, ROLES, raidSize } from '#/lib/events'
 import {
   ONLINE_FRESH_MINUTES,
   className,
@@ -168,8 +168,8 @@ async function events(): Promise<string> {
   if (listed.length === 0) return 'Nothing is planned yet.'
   const lines = listed.slice(0, 8).map((event) => {
     // Discord shows these in each reader's own time zone.
-    const at = Math.floor(event.startsAt.getTime() / 1000)
-    const time = `<t:${at}:F> (<t:${at}:R>)`
+    const at = event.startsAt && Math.floor(event.startsAt.getTime() / 1000)
+    const time = at ? `<t:${at}:F> (<t:${at}:R>)` : NO_DATE.toLowerCase()
     if (event.cancelled) return `~~**${event.title}**~~ cancelled, was ${time}`
     const going = event.signups.filter((s) => s.reply === 'going')
     const maybe = event.signups.filter((s) => s.reply === 'maybe').length

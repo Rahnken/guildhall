@@ -59,8 +59,8 @@ function addon(): string {
     'It reads your professions and recipes in game, so the site knows who can make what.',
     `1. Install it with the CurseForge app: ${ADDON_CURSEFORGE_URL}`,
     `   Or by hand: download the zip from the page above and move the \`${ADDON_FOLDER}\` folder into \`World of Warcraft/_forever_/Interface/AddOns\`.`,
-    '2. Restart the game, open each profession window, and press “Save professions”.',
-    `3. Upload the saved file at ${config.publicUrl}/characters`,
+    '2. Restart the game and open each profession window once. That is all: the addon tells guildmates’ copies what you can make, and the site gets it with an officer’s next upload.',
+    `3. To have it there sooner, press “Save professions” and upload the saved file at ${config.publicUrl}/characters`,
   ].join('\n')
 }
 

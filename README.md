@@ -40,6 +40,7 @@ Only one person with the addon is needed. Everyone else just uses the site or Di
 | `/who <name>`        | Server members  | Look up a character                                                                                  |
 | `/bank [item]`       | Server members  | Search the bank, or list its tabs                                                                    |
 | `/events` in Discord | Server members  | What is planned, when, and how many are coming in each role                                          |
+| `/event` in Discord  | Officers        | A link that opens the new-event form on the site                                                     |
 | Channel posts        | Updates channel | Who joined, who left, and who passed a multiple of 10 levels, after each upload                      |
 
 Slash command replies are only visible to the person who asked. Change `EPHEMERAL` in `src/routes/api/discord/interactions.ts` to make them public.

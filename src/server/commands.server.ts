@@ -14,6 +14,7 @@ import { IN_GUILD } from './characters.server'
 import { claimCommand } from './claimCommands.server'
 import type { Interaction } from './claimCommands.server'
 import { config } from './config.server'
+import { newEventCommand } from './eventCommand.server'
 import { listedEvents } from './events.server'
 
 const stamp = (date: Date | null) =>
@@ -43,6 +44,8 @@ export async function runCommand(interaction: Interaction): Promise<string> {
       return bank(option('item'))
     case 'events':
       return events()
+    case 'event':
+      return newEventCommand(interaction)
     case 'addon':
       return addon()
     default:

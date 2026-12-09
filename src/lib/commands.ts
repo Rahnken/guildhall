@@ -66,6 +66,10 @@ export const COMMANDS = [
     description: 'What the guild has planned, and who is coming',
   },
   {
+    name: 'event',
+    description: 'Officers: plan a new event (opens the form on the site)',
+  },
+  {
     name: 'addon',
     description: 'Where to get the guild’s addon, and how to install it',
   },

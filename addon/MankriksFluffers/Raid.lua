@@ -60,18 +60,33 @@ function Raid.parse(text)
     return roster
 end
 
+-- /gh raid demo: a made-up raid to look at the window with, alone. While it
+-- is on, `demo.roster` stands in for the loaded roster and `demo.members`
+-- for the group, and nothing real is invited, moved or noted.
+local demo
+
 -- The roster in use, kept across /reload, or nil.
 local function current()
+    if demo then return demo.roster end
     local guild = shared.guildRecord()
     return guild and guild.raid or nil
 end
 
-local function inRaid() return IsInRaid and IsInRaid() and true or false end
+local function inRaid()
+    if demo then return true end
+    return IsInRaid and IsInRaid() and true or false
+end
 
 -- Everyone in the group now: {name, index, group}. `index` is the raid
 -- index the game moves people by; a party of five has none.
 local function groupMembers()
     local list = {}
+    if demo then
+        for i, member in ipairs(demo.members) do
+            list[i] = {name = member.name, index = i, group = member.group}
+        end
+        return list
+    end
     if inRaid() then
         for i = 1, (GetNumGroupMembers and GetNumGroupMembers() or 0) do
             local name, _, subgroup = GetRaidRosterInfo(i)
@@ -93,6 +108,7 @@ end
 
 -- Notes who is here against the loaded roster, for the website.
 function Raid.seen()
+    if demo then return end
     local guild = shared.guildRecord()
     local roster = guild and guild.raid
     if not roster then return end
@@ -140,6 +156,7 @@ function Raid.load(text)
     end
     roster.loadedAt = time()
     guild.raid = roster
+    demo = nil
     Raid.dropPreview()
     forget(guild)
     say("roster loaded for " .. roster.title .. ": " .. #roster.members ..
@@ -188,6 +205,10 @@ end
 
 function Raid.invite()
     if not needRoster() then return end
+    if demo then
+        say("demo: " .. #Raid.compare() .. " would be invited.")
+        return
+    end
     local invite = (C_PartyInfo and C_PartyInfo.InviteUnit) or InviteUnit
     local convert = (C_PartyInfo and C_PartyInfo.ConvertToRaid) or
                         ConvertToRaid
@@ -394,6 +415,17 @@ function Raid.arrange(quiet)
         end
         return
     end
+    if demo then
+        for _, step in ipairs(plan) do
+            demo.members[step.index].group = step.to
+            if step.withIndex then
+                demo.members[step.withIndex].group = step.from
+            end
+        end
+        pending, Raid.preview = nil, nil
+        say("demo: " .. #plan .. " moved." .. stuck)
+        return
+    end
     if not leads() then
         say("only the raid leader or an assistant can move people.")
         return
@@ -411,6 +443,10 @@ end
 
 -- Invites one player from the roster: a press on their name in the window.
 function Raid.inviteOne(name)
+    if demo then
+        say("demo: " .. name .. " would be invited.")
+        return
+    end
     local invite = (C_PartyInfo and C_PartyInfo.InviteUnit) or InviteUnit
     if type(invite) ~= "function" then
         say("this client has no way to invite from an addon.")
@@ -423,6 +459,10 @@ end
 
 -- Opens a whisper to a player, for the leader to type: nothing is sent.
 function Raid.whisper(name)
+    if demo then
+        say("demo: a whisper to " .. name .. " would open.")
+        return
+    end
     if type(ChatFrame_SendTell) == "function" then
         pcall(ChatFrame_SendTell, name)
     elseif type(ChatFrame_OpenChat) == "function" then
@@ -432,7 +472,61 @@ function Raid.whisper(name)
     end
 end
 
+-- Names for the demo raid: nobody's character, on purpose.
+local DEMO_NAMES = {
+    "Aldwin", "Bramble", "Corvane", "Dunmere", "Elspeth", "Fennick", "Garrow",
+    "Hollis", "Ivarr", "Juniper", "Kestrel", "Lorcan", "Marrow", "Nessa",
+    "Orrin", "Pellam", "Quillon", "Rowan", "Sorrel", "Tamsin", "Ulric",
+    "Vesper", "Wren", "Xander", "Yarrow", "Zephyr", "Ashby", "Briar", "Cobb",
+    "Darrow", "Emmer", "Farrow", "Gale", "Harlow", "Isolde", "Jarrah",
+    "Kelda", "Linden", "Morwen", "Nettle"
+}
+
+-- Starts the demo: forty made-up players in eight groups, six of them not
+-- here, six in the group after the one they were picked for, and two
+-- strangers, so every state and a list of moves can be seen without a raid.
+-- The loaded roster is left as it is and comes back when the demo ends.
+function Raid.demo()
+    local roster = {id = 0, title = "Demo raid (made up)", members = {}}
+    local members, count = {}, {}
+    for i, name in ipairs(DEMO_NAMES) do
+        local group, place = math.floor((i - 1) / GROUP_SIZE) + 1,
+                             (i - 1) % GROUP_SIZE
+        roster.members[i] = {
+            name = name,
+            role = (place == 0 and group <= 2) and "tank" or
+                (place == 4 and "healer" or "damage"),
+            group = group
+        }
+        if i % 7 ~= 3 then
+            local now = (i % 7 == 5) and (group % 8 + 1) or group
+            members[#members + 1] = {name = name, group = now}
+            count[now] = (count[now] or 0) + 1
+        end
+    end
+    for _, name in ipairs({"Passerby", "Latecomer"}) do
+        for group = 1, 8 do
+            if (count[group] or 0) < GROUP_SIZE then
+                members[#members + 1] = {name = name, group = group}
+                count[group] = (count[group] or 0) + 1
+                break
+            end
+        end
+    end
+    demo = {roster = roster, members = members}
+    Raid.dropPreview()
+    say("demo raid on: made-up players, and nothing real is invited or " ..
+            "moved. Clear, or loading a roster, ends it.")
+    Raid.show()
+end
+
 function Raid.clear()
+    if demo then
+        demo = nil
+        Raid.dropPreview()
+        say("demo ended.")
+        return
+    end
     local guild = shared.guildRecord()
     if guild then guild.raid = nil end
     Raid.dropPreview()
@@ -740,11 +834,14 @@ function Raid.command(rest)
         Raid.missing()
     elseif word == "clear" then
         Raid.clear()
+    elseif word == "demo" then
+        Raid.demo()
     elseif rest:sub(1, 4) == "MF1~" then
         Raid.load(rest)
     else
         say("/gh raid opens the roster window; /gh raid invite, groups, " ..
-                "missing and clear act on the loaded roster.")
+                "missing and clear act on the loaded roster; /gh raid demo " ..
+                "shows the window with a made-up raid.")
     end
     Raid.refresh()
 end

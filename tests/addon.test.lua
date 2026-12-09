@@ -456,6 +456,31 @@ do
   slash("raid MF1~7~Barrow Deeps~Rahn Ken=T1~Hamuul=H1~Jaina=D2~Pug-Otherrealm=D2")
 end
 
+-- The demo: a made-up raid to look at alone. Every state shows, Groups lists and "makes"
+-- its moves on the made-up raid only, and nothing real is invited, moved or noted.
+do
+  local keep = raid
+  raid = nil
+  moves, invited = {}, {}
+  local before = g.raids[7].at
+  slash("raid demo")
+  local p = R.panel()
+  local states = {here = 0, moved = 0, absent = 0}
+  for _, group in ipairs(p.groups) do for _, player in ipairs(group.players) do states[player.state] = states[player.state] + 1 end end
+  assert(#p.groups == 8 and states.here == 28 and states.moved == 6 and states.absent == 6 and #p.extra == 2, states.here .. " here, " .. states.moved .. " moved, " .. states.absent .. " absent")
+  assert(R.summary() == "Demo raid (made up): 40 players, 34 here.")
+  slash("raid invite"); R.inviteOne("Corvane"); R.whisper("Corvane")
+  slash("raid groups"); assert(R.preview and #R.preview > 0)
+  slash("raid groups")
+  local after = R.panel()
+  for _, group in ipairs(after.groups) do for _, player in ipairs(group.players) do assert(player.state ~= "moved", player.name .. " is still in the wrong group") end end
+  assert(#moves == 0 and #invited == 0, "the demo touches nothing real")
+  fire("GROUP_ROSTER_UPDATE"); assert(g.raids[7].at == before and g.raids[0] == nil, "the demo notes nobody as having come")
+  slash("raid clear")
+  assert(g.raid.id == 7 and R.panel().total == 4, "ending the demo brings the loaded roster back")
+  raid = keep
+end
+
 -- The window itself, on a stand-in client where every frame takes any call: drawing a
 -- roster must not fail, and the lines must carry what the panel says.
 do

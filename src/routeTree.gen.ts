@@ -25,6 +25,7 @@ import { Route as ApiIngestRouteImport } from './routes/api/ingest'
 import { Route as AuthCallbackRouteImport } from './routes/auth/callback'
 import { Route as AuthDiscordRouteImport } from './routes/auth/discord'
 import { Route as AuthLogoutRouteImport } from './routes/auth/logout'
+import { Route as EventsIdRouteImport } from './routes/events_.$id'
 import { Route as ApiDiscordInteractionsRouteImport } from './routes/api/discord/interactions'
 
 const IndexRoute = IndexRouteImport.update({
@@ -107,6 +108,11 @@ const AuthLogoutRoute = AuthLogoutRouteImport.update({
   path: '/auth/logout',
   getParentRoute: () => rootRouteImport,
 } as any)
+const EventsIdRoute = EventsIdRouteImport.update({
+  id: '/events_/$id',
+  path: '/events/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiDiscordInteractionsRoute = ApiDiscordInteractionsRouteImport.update({
   id: '/api/discord/interactions',
   path: '/api/discord/interactions',
@@ -130,6 +136,7 @@ export interface FileRoutesByFullPath {
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/discord': typeof AuthDiscordRoute
   '/auth/logout': typeof AuthLogoutRoute
+  '/events/$id': typeof EventsIdRoute
   '/api/discord/interactions': typeof ApiDiscordInteractionsRoute
 }
 export interface FileRoutesByTo {
@@ -149,6 +156,7 @@ export interface FileRoutesByTo {
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/discord': typeof AuthDiscordRoute
   '/auth/logout': typeof AuthLogoutRoute
+  '/events/$id': typeof EventsIdRoute
   '/api/discord/interactions': typeof ApiDiscordInteractionsRoute
 }
 export interface FileRoutesById {
@@ -169,6 +177,7 @@ export interface FileRoutesById {
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/discord': typeof AuthDiscordRoute
   '/auth/logout': typeof AuthLogoutRoute
+  '/events_/$id': typeof EventsIdRoute
   '/api/discord/interactions': typeof ApiDiscordInteractionsRoute
 }
 export interface FileRouteTypes {
@@ -190,6 +199,7 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/auth/discord'
     | '/auth/logout'
+    | '/events/$id'
     | '/api/discord/interactions'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -209,6 +219,7 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/auth/discord'
     | '/auth/logout'
+    | '/events/$id'
     | '/api/discord/interactions'
   id:
     | '__root__'
@@ -228,6 +239,7 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/auth/discord'
     | '/auth/logout'
+    | '/events_/$id'
     | '/api/discord/interactions'
   fileRoutesById: FileRoutesById
 }
@@ -248,6 +260,7 @@ export interface RootRouteChildren {
   AuthCallbackRoute: typeof AuthCallbackRoute
   AuthDiscordRoute: typeof AuthDiscordRoute
   AuthLogoutRoute: typeof AuthLogoutRoute
+  EventsIdRoute: typeof EventsIdRoute
   ApiDiscordInteractionsRoute: typeof ApiDiscordInteractionsRoute
 }
 
@@ -365,6 +378,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthLogoutRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/events_/$id': {
+      id: '/events_/$id'
+      path: '/events/$id'
+      fullPath: '/events/$id'
+      preLoaderRoute: typeof EventsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/discord/interactions': {
       id: '/api/discord/interactions'
       path: '/api/discord/interactions'
@@ -392,6 +412,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthCallbackRoute: AuthCallbackRoute,
   AuthDiscordRoute: AuthDiscordRoute,
   AuthLogoutRoute: AuthLogoutRoute,
+  EventsIdRoute: EventsIdRoute,
   ApiDiscordInteractionsRoute: ApiDiscordInteractionsRoute,
 }
 export const routeTree = rootRouteImport

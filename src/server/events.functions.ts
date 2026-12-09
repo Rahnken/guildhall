@@ -17,7 +17,12 @@ import {
 } from '#/lib/events'
 import { IN_GUILD } from './characters.server'
 import { config } from './config.server'
-import { listedEvents } from './events.server'
+import {
+  eventById,
+  eventsFor,
+  listedEvents,
+  raidTemplates,
+} from './events.server'
 import {
   announceRoster,
   answerEvent,
@@ -40,128 +45,23 @@ const eventId = (data: unknown) => {
   return { id }
 }
 
-/** Listed events with everyone's replies, and what the viewer can answer with. */
-export const getEvents = createServerFn({ method: 'GET' }).handler(async () => {
-  const viewer = requireMember()
-  const [events, characters, templates] = await Promise.all([
-    listedEvents(),
-    prisma.character.findMany({
-      where: { memberId: viewer.id, ...IN_GUILD },
-      orderBy: [{ main: 'desc' }, { name: 'asc' }],
-    }),
-    viewer.officer ? raidTemplates() : [],
-  ])
-  // Officers pick rosters from the whole guild. Members are numbered rather
-  // than named by their Discord id, which the page has no use for.
-  const guild =
-    viewer.officer && events.some((e) => raidSize(e) > 0)
-      ? await prisma.character.findMany({
-          where: IN_GUILD,
-          orderBy: [{ name: 'asc' }],
-          select: {
-            id: true,
-            name: true,
-            level: true,
-            classToken: true,
-            memberId: true,
-          },
-        })
-      : []
-  const owners = new Map<string, number>()
-  const owner = (memberId: string | null) => {
-    if (memberId === null) return null
-    if (!owners.has(memberId)) owners.set(memberId, owners.size)
-    return owners.get(memberId) ?? null
-  }
-  return {
-    officer: viewer.officer,
-    templates,
-    guild: guild.map(({ memberId, ...c }) => ({
-      ...c,
-      owner: owner(memberId),
-    })),
-    characters: characters.map((c) => ({
-      id: c.id,
-      name: c.name,
-      level: c.level,
-      classToken: c.classToken,
-    })),
-    events: events.map((event) => {
-      const mine = event.signups.find((s) => s.memberId === viewer.id)
-      // A draft roster is the officers' business until they publish it.
-      const published = event.rosterPublishedAt !== null
-      const slots = viewer.officer || published ? event.slots : []
-      const onRoster = new Set(slots.map((s) => s.character?.memberId))
-      const myPlace = slots.find((s) => s.character?.memberId === viewer.id)
-      return {
-        id: event.id,
-        title: event.title,
-        description: event.description,
-        startsAt: event.startsAt,
-        repeats: event.repeats,
-        cancelled: event.cancelled,
-        createdBy: event.createdBy,
-        tanks: event.tanks,
-        healers: event.healers,
-        damage: event.damage,
-        minLevel: event.minLevel,
-        weekly: event.previousId !== null,
-        attendanceAt: viewer.officer ? event.attendanceAt : null,
-        rosterPublished: published,
-        slots: slots.map((slot) => ({
-          position: slot.position,
-          role: slot.role,
-          characterId: slot.characterId,
-          guestName: slot.guestName,
-          name: slot.character?.name ?? slot.guestName,
-          level: slot.character?.level ?? 0,
-          classToken: slot.character?.classToken ?? '',
-          // Who came is the officers' record.
-          attended: viewer.officer ? slot.attended : null,
-          // What the player has said, for marking the unconfirmed.
-          reply:
-            (slot.character?.memberId &&
-              event.signups.find((s) => s.memberId === slot.character?.memberId)
-                ?.reply) ||
-            null,
-        })),
-        myPlace: myPlace
-          ? { position: myPlace.position, role: myPlace.role }
-          : null,
-        signups: event.signups.map((s) => ({
-          id: s.id,
-          member: s.member.name,
-          owner: viewer.officer ? owner(s.memberId) : null,
-          picked: onRoster.has(s.memberId),
-          repliedAt: s.queuedAt,
-          reply: s.reply,
-          note: s.note,
-          offers: s.offers.map((o) => ({
-            characterId: o.characterId,
-            character: o.character.name,
-            level: o.character.level,
-            classToken: o.character.classToken,
-            role: o.role,
-          })),
-        })),
-        mine: mine
-          ? {
-              id: mine.id,
-              reply: mine.reply,
-              note: mine.note,
-              offers: mine.offers.map((o) => ({
-                characterId: o.characterId,
-                role: o.role,
-              })),
-            }
-          : null,
-      }
-    }),
-  }
-})
+/** The Events page: everything still to come or only just started. */
+export const getEvents = createServerFn({ method: 'GET' }).handler(async () =>
+  eventsFor(requireMember(), await listedEvents()),
+)
 
-const raidTemplates = () =>
-  prisma.raidTemplate.findMany({ orderBy: [{ id: 'asc' }] })
+/**
+ * One event's own page, in the shape of the Events page with that event
+ * alone; `events` is empty when there is no such event. An event that is
+ * over can still be read here.
+ */
+export const getEvent = createServerFn({ method: 'GET' })
+  .validator(eventId)
+  .handler(async ({ data }) => {
+    const viewer = requireMember()
+    const event = await eventById(data.id)
+    return eventsFor(viewer, event ? [event] : [])
+  })
 
 /** The raid setups officers can start an event from. */
 export const getRaidTemplates = createServerFn({ method: 'GET' }).handler(

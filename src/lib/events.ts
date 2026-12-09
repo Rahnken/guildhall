@@ -127,6 +127,57 @@ export function autoFill<T extends { reply: string }>(
   return filled
 }
 
+/**
+ * Who plays a picked character, as the planner numbers players; null for a
+ * guest or a character nobody has claimed.
+ */
+type OwnerOf = (characterId: number | null) => number | null
+
+/**
+ * Puts someone in a place on the planner board: the one given, or the first
+ * open one. Whoever was in that place goes back to the bench, and so does
+ * any other place the same character or the same player had, so moving
+ * someone and swapping to their other character are both one step. Returns
+ * what is wrong when there is no place left.
+ */
+export function placePick(
+  picks: Array<Pick>,
+  who: Omit<Pick, 'position'>,
+  at: number | null,
+  size: number,
+  ownerOf: OwnerOf,
+): Array<Pick> | string {
+  const owner = ownerOf(who.characterId)
+  const rest = picks.filter(
+    (p) =>
+      !(who.characterId !== null && p.characterId === who.characterId) &&
+      !(owner !== null && ownerOf(p.characterId) === owner),
+  )
+  let position = at
+  if (position === null) {
+    position = 0
+    while (rest.some((p) => p.position === position)) position++
+  }
+  if (position < 0 || position >= size)
+    return 'Every place is taken. Take someone off, or pick the place to replace.'
+  return [...rest.filter((p) => p.position !== position), { ...who, position }]
+}
+
+/** Moves whoever is in one place to another; two filled places swap. */
+export function movePick(
+  picks: Array<Pick>,
+  from: number,
+  to: number,
+): Array<Pick> {
+  return picks.map((p) =>
+    p.position === from
+      ? { ...p, position: to }
+      : p.position === to
+        ? { ...p, position: from }
+        : p,
+  )
+}
+
 /** An event stays listed, and open to replies, this long after it starts. */
 export const LISTED_HOURS_AFTER_START = 3
 

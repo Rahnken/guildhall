@@ -7,6 +7,7 @@
 import { createServerFn } from '@tanstack/react-start'
 
 import { prisma } from '#/db'
+import { IN_GUILD } from './characters.server'
 import { config } from './config.server'
 import { recipeBySpell, recipeIcon } from './crafting.server'
 import { postToChannel } from './discord.server'
@@ -54,7 +55,9 @@ export const getRequests = createServerFn({ method: 'GET' }).handler(
       }),
       // What the viewer's own characters can make.
       prisma.knownRecipe.findMany({
-        where: { profession: { character: { memberId: viewer.id } } },
+        where: {
+          profession: { character: { memberId: viewer.id, ...IN_GUILD } },
+        },
         select: { spellId: true },
       }),
     ])
@@ -103,7 +106,7 @@ export const getMyCharacters = createServerFn({ method: 'GET' }).handler(
   async () => {
     const viewer = requireMember()
     const characters = await prisma.character.findMany({
-      where: { memberId: viewer.id },
+      where: { memberId: viewer.id, ...IN_GUILD },
       orderBy: [{ main: 'desc' }, { name: 'asc' }],
       select: { name: true },
     })
@@ -140,13 +143,16 @@ export const createRequest = createServerFn({ method: 'POST' })
         where: { requesterId: viewer.id, status: { in: ACTIVE } },
       }),
       data.ask
-        ? prisma.character.findUnique({
-            where: { name: data.ask },
+        ? prisma.character.findFirst({
+            where: { name: data.ask, ...IN_GUILD },
             include: { member: true },
           })
         : null,
       prisma.knownRecipe.findMany({
-        where: { spellId: recipe.spellId },
+        where: {
+          spellId: recipe.spellId,
+          profession: { character: IN_GUILD },
+        },
         select: { profession: { select: { character: true } } },
       }),
     ])

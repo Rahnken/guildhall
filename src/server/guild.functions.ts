@@ -2,7 +2,13 @@ import { createServerFn } from '@tanstack/react-start'
 
 import { prisma } from '#/db'
 import { cleanColor } from '#/lib/theme'
-import { claim, makeMain, release } from './characters.server'
+import {
+  IN_GUILD,
+  KEEP_LEAVERS_DAYS,
+  claim,
+  makeMain,
+  release,
+} from './characters.server'
 import { config } from './config.server'
 import { recipeBySpell, recipeIcon } from './crafting.server'
 import { IngestRefused, ingest, summarize } from './ingest.server'
@@ -71,6 +77,7 @@ export const getOverview = createServerFn({ method: 'GET' }).handler(
     const [guild, characters, tabs, waiting] = await Promise.all([
       prisma.guild.findUnique({ where: { id: 1 } }),
       prisma.character.findMany({
+        where: IN_GUILD,
         select: { name: true, level: true, classToken: true, online: true },
         orderBy: [{ level: 'desc' }, { name: 'asc' }],
       }),
@@ -122,6 +129,7 @@ export const getRoster = createServerFn({ method: 'GET' }).handler(async () => {
   const [guild, rows] = await Promise.all([
     prisma.guild.findUnique({ where: { id: 1 } }),
     prisma.character.findMany({
+      where: IN_GUILD,
       orderBy: [{ rankIndex: 'asc' }, { level: 'desc' }, { name: 'asc' }],
       include: { member: true },
     }),
@@ -193,13 +201,19 @@ export const getMyCharactersPage = createServerFn({ method: 'GET' }).handler(
       classToken: c.classToken,
       rank: c.rank,
       main: c.main,
+      /** Set for a character kept after leaving the guild. */
+      leftAt: c.leftAt,
+      /** When it will be forgotten. */
+      keptUntil: c.leftAt
+        ? new Date(c.leftAt.getTime() + KEEP_LEAVERS_DAYS * 24 * 60 * 60 * 1000)
+        : null,
     })
     return {
       mine: rows
         .filter((c) => c.memberId === viewer.id)
         .sort((a, b) => Number(b.main) - Number(a.main))
         .map(brief),
-      unclaimed: rows.filter((c) => !c.memberId).map(brief),
+      unclaimed: rows.filter((c) => !c.memberId && !c.leftAt).map(brief),
       claims: viewer.officer
         ? rows
             .filter((c) => c.memberId && c.memberId !== viewer.id)

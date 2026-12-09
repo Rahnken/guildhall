@@ -23,7 +23,9 @@ model Guild {
   professionsBy String   @default("")
 }
 
-/// A guild member's character, replaced from each roster upload.
+/// A guild member's character, replaced from each roster upload. One that is
+/// missing from an upload is kept for 30 days with `leftAt` set, hidden from
+/// everything but its owner's own page, and comes back whole if it returns.
 model Character {
   id              Int      @id @default(autoincrement())
   name            String   @unique
@@ -37,8 +39,11 @@ model Character {
   /// Hours since last seen when the roster was captured; null while online.
   lastOnlineHours Int?
   firstSeen       DateTime @default(now())
-  /// Who says this character is theirs. Kept across roster uploads; gone
-  /// when the character leaves the guild.
+  /// When a roster upload first found the character gone; null while it is
+  /// in the guild.
+  leftAt          DateTime?
+  /// Who says this character is theirs. Kept across roster uploads, and
+  /// while the character is kept after leaving.
   memberId        String?
   member          Member?  @relation(fields: [memberId], references: [id], onDelete: SetNull)
   /// The one character its member is known by; their others are alts.
@@ -210,7 +215,7 @@ model EventOffer {
   signupId    Int
   signup      EventSignup @relation(fields: [signupId], references: [id], onDelete: Cascade)
   position    Int
-  /// Gone with the character if it leaves the guild.
+  /// Gone for events still to come when the character leaves the guild.
   characterId Int
   character   Character   @relation(fields: [characterId], references: [id], onDelete: Cascade)
   /// tank, healer or damage.
@@ -228,7 +233,8 @@ model RosterSlot {
   eventId     Int
   event       Event      @relation(fields: [eventId], references: [id], onDelete: Cascade)
   position    Int
-  /// Null for a guest. The place opens up if the character leaves the guild.
+  /// Null for a guest. In a raid still to come, the place opens up if the
+  /// character leaves the guild.
   characterId Int?
   character   Character? @relation(fields: [characterId], references: [id], onDelete: Cascade)
   guestName   String     @default("")

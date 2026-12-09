@@ -10,20 +10,28 @@ import { postToChannel } from './discord.server'
 
 export type Player = { id: string; name: string }
 
+/** The filter for characters in the guild now, not ones kept after leaving. */
+export const IN_GUILD = { leftAt: null } as const
+/** How long a character that has left the roster is kept. */
+export const KEEP_LEAVERS_DAYS = 30
+
 /** A refusal to show the player as it is. */
 export class ClaimRefused extends Error {}
 
 /** Lower case that also folds letters such as Ð, which SQLite's own does not. */
 const fold = (text: string) => text.trim().toLocaleLowerCase()
 
-/** The player's characters, main first. */
+/** The player's characters, main first, with any kept after leaving. */
 export const charactersOf = (playerId: string) =>
   prisma.character.findMany({
     where: { memberId: playerId },
     orderBy: [{ main: 'desc' }, { name: 'asc' }],
   })
 
-/** The roster character with exactly this name, whatever its capitals. */
+/**
+ * The character with exactly this name, whatever its capitals. One kept
+ * after leaving is found too, so its owner can still give it up.
+ */
 export async function characterNamed(name: string) {
   const wanted = fold(name)
   if (!wanted) return null
@@ -41,7 +49,8 @@ export async function suggestNames(
 ): Promise<Array<string>> {
   const wanted = fold(typed)
   const rows = await prisma.character.findMany({
-    where: 'of' in which ? { memberId: which.of } : { memberId: null },
+    where:
+      'of' in which ? { memberId: which.of } : { memberId: null, ...IN_GUILD },
     select: { name: true },
     orderBy: { name: 'asc' },
   })
@@ -72,7 +81,7 @@ export async function claim(
       (await tx.character.count({ where: { memberId: player.id } })) === 0
     // Only succeeds while unclaimed, so two people cannot both get it.
     const { count } = await tx.character.updateMany({
-      where: { id: characterId, memberId: null },
+      where: { id: characterId, memberId: null, ...IN_GUILD },
       data: { memberId: player.id, main: first },
     })
     const character = await tx.character.findUnique({
@@ -81,6 +90,10 @@ export async function claim(
     })
     if (!character)
       throw new ClaimRefused('That character is not on the guild roster.')
+    if (count === 0 && !character.memberId)
+      throw new ClaimRefused(
+        `${character.name} has left the guild, so it cannot be claimed.`,
+      )
     if (count === 0 && character.memberId !== player.id)
       throw new ClaimRefused(
         `${character.name} is already claimed by ${character.member?.name ?? 'someone'}. Ask an officer if that is wrong.`,
@@ -114,7 +127,7 @@ export async function release(
     })
     if (character.main) {
       const next = await tx.character.findFirst({
-        where: { memberId: character.memberId },
+        where: { memberId: character.memberId, ...IN_GUILD },
         orderBy: [{ level: 'desc' }, { name: 'asc' }],
       })
       if (next)

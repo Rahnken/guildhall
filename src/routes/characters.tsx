@@ -31,6 +31,12 @@ export const Route = createFileRoute('/characters')({
   component: Characters,
 })
 
+const day = (date: Date | string) =>
+  new Date(date).toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+  })
+
 /** More matches than this and the search asks for more of the name. */
 const SHOWN = 8
 
@@ -81,7 +87,18 @@ function Characters() {
                 <td className="px-2 py-1.5 text-stone-300">
                   {className(c.classToken)}
                 </td>
-                <td className="px-2 py-1.5 text-stone-300">{c.rank}</td>
+                <td className="px-2 py-1.5 text-stone-300">
+                  {c.keptUntil ? (
+                    <span
+                      className="text-amber-300"
+                      title="Not on the last roster upload. If it comes back, everything about it is as it was."
+                    >
+                      Left the guild · kept until {day(c.keptUntil)}
+                    </span>
+                  ) : (
+                    c.rank
+                  )}
+                </td>
                 <td className="px-2 py-1.5">
                   {c.main ? (
                     <span className="text-xs text-emerald-400">Main</span>

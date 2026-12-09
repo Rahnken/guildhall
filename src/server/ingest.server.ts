@@ -1,6 +1,7 @@
 /** Stores an uploaded snapshot and announces what changed. */
 import { prisma } from '#/db'
 import { parseSnapshot } from '#/lib/snapshot'
+import { IN_GUILD, KEEP_LEAVERS_DAYS } from './characters.server'
 import { recipeBySpell, recipesMaking } from './crafting.server'
 import { postToChannel } from './discord.server'
 
@@ -83,7 +84,9 @@ export async function ingest(
       const firstUpload = before.size === 0
       for (const member of roster.members) {
         const known = before.get(member.name)
-        if (!known) {
+        // Someone kept after leaving who is back has joined again, with
+        // their claim and recipes as they were.
+        if (!known || known.leftAt) {
           if (!firstUpload) out.joined.push(member.name)
         } else if (
           Math.floor(member.level / MILESTONE_EVERY) >
@@ -93,13 +96,37 @@ export async function ingest(
         await tx.character.upsert({
           where: { name: member.name },
           create: member,
-          update: member,
+          update: { ...member, leftAt: null },
         })
       }
       const current = new Set(roster.members.map((m) => m.name))
-      out.left = [...before.keys()].filter((name) => !current.has(name))
-      if (out.left.length > 0)
-        await tx.character.deleteMany({ where: { name: { in: out.left } } })
+      out.left = [...before.values()]
+        .filter((c) => !c.leftAt && !current.has(c.name))
+        .map((c) => c.name)
+      if (out.left.length > 0) {
+        // Kept, not deleted: a claim and its recipes survive a short
+        // absence. Their places in events still to come open up at once.
+        const gone = { character: { name: { in: out.left } } }
+        const ahead = { startsAt: { gt: new Date() } }
+        await tx.character.updateMany({
+          where: { name: { in: out.left } },
+          data: { leftAt: rosterAt, online: false },
+        })
+        await tx.rosterSlot.deleteMany({ where: { ...gone, event: ahead } })
+        await tx.eventOffer.deleteMany({
+          where: { ...gone, signup: { event: ahead } },
+        })
+      }
+      // Forgotten for good once they have been gone long enough.
+      await tx.character.deleteMany({
+        where: {
+          leftAt: {
+            lt: new Date(
+              rosterAt.getTime() - KEEP_LEAVERS_DAYS * 24 * 60 * 60 * 1000,
+            ),
+          },
+        },
+      })
       out.roster = 'updated'
     }
 
@@ -157,9 +184,12 @@ export async function ingest(
     const scanIsNewer =
       scanAt !== null && (!guild?.professionsAt || scanAt > guild.professionsAt)
     const characterIds = new Map(
-      (await tx.character.findMany({ select: { id: true, name: true } })).map(
-        (c) => [c.name, c.id],
-      ),
+      (
+        await tx.character.findMany({
+          where: IN_GUILD,
+          select: { id: true, name: true },
+        })
+      ).map((c) => [c.name, c.id]),
     )
     // The Forever client reports every level in that list as 1, whatever it
     // really is. A list like that says who has a profession and nothing
@@ -320,7 +350,7 @@ export async function ingest(
       update: facts,
     })
 
-    out.members = await tx.character.count()
+    out.members = await tx.character.count({ where: IN_GUILD })
     // Repeat uploads of the same data are not worth a history row.
     if (
       out.roster === 'updated' ||

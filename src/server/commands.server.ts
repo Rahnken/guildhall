@@ -10,6 +10,7 @@ import {
   minutesSince,
 } from '#/lib/format'
 import { ADDON_FOLDER } from '#/lib/wow/addon'
+import { IN_GUILD } from './characters.server'
 import { claimCommand } from './claimCommands.server'
 import type { Interaction } from './claimCommands.server'
 import { config } from './config.server'
@@ -64,6 +65,7 @@ async function roster(): Promise<string> {
   const [guild, characters] = await Promise.all([
     prisma.guild.findUnique({ where: { id: 1 } }),
     prisma.character.findMany({
+      where: IN_GUILD,
       orderBy: [{ level: 'desc' }, { name: 'asc' }],
     }),
   ])
@@ -102,7 +104,7 @@ async function roster(): Promise<string> {
 async function who(query: string): Promise<string> {
   if (!query) return 'Give me a character name.'
   const found = await prisma.character.findMany({
-    where: { name: { contains: query } },
+    where: { name: { contains: query }, ...IN_GUILD },
     orderBy: { name: 'asc' },
     take: 6,
     include: { member: { include: { characters: { where: { main: true } } } } },

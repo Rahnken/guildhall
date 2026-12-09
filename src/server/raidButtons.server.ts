@@ -12,6 +12,7 @@
 import { prisma } from '#/db'
 import { REPLIES, ROLES, isReply, isRole } from '#/lib/events'
 import { className } from '#/lib/format'
+import { IN_GUILD } from './characters.server'
 import { config } from './config.server'
 import { listedSince } from './events.server'
 import { Refused, answerEvent } from './raids.server'
@@ -85,7 +86,7 @@ export async function pressRaidButton(interaction: Interaction) {
     const [event, characters, signup] = await Promise.all([
       prisma.event.findUnique({ where: { id: eventId } }),
       prisma.character.findMany({
-        where: { memberId: who.id },
+        where: { memberId: who.id, ...IN_GUILD },
         orderBy: [{ main: 'desc' }, { name: 'asc' }],
       }),
       prisma.eventSignup.findUnique({

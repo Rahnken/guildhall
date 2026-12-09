@@ -15,6 +15,7 @@ import {
   raidSize,
   readRaidSetup,
 } from '#/lib/events'
+import { IN_GUILD } from './characters.server'
 import { config } from './config.server'
 import { listedEvents } from './events.server'
 import {
@@ -45,7 +46,7 @@ export const getEvents = createServerFn({ method: 'GET' }).handler(async () => {
   const [events, characters, templates] = await Promise.all([
     listedEvents(),
     prisma.character.findMany({
-      where: { memberId: viewer.id },
+      where: { memberId: viewer.id, ...IN_GUILD },
       orderBy: [{ main: 'desc' }, { name: 'asc' }],
     }),
     viewer.officer ? raidTemplates() : [],
@@ -55,6 +56,7 @@ export const getEvents = createServerFn({ method: 'GET' }).handler(async () => {
   const guild =
     viewer.officer && events.some((e) => raidSize(e) > 0)
       ? await prisma.character.findMany({
+          where: IN_GUILD,
           orderBy: [{ name: 'asc' }],
           select: {
             id: true,
@@ -379,7 +381,7 @@ export const saveRoster = createServerFn({ method: 'POST' })
       throw new Error('Two picks are in the same place, or outside the raid.')
     const ids = data.slots.flatMap((s) => s.characterId ?? [])
     const characters = await prisma.character.findMany({
-      where: { id: { in: ids } },
+      where: { id: { in: ids }, ...IN_GUILD },
     })
     if (characters.length < new Set(ids).size)
       throw new Error(

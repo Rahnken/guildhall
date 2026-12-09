@@ -57,12 +57,13 @@ The Crafting page answers "who can make this?". It lists every recipe by profess
 **Where "who knows it" comes from.** Three places, and only the third needs the member to do anything:
 
 - **The game's guild profession list.** The addon of whoever uploads the roster reads every guild character's professions from the game, online or not. It has no recipes, and in the Forever client no levels either: it reports every level as 1, so the site records those as not known and never lets them replace a real level.
+- **Guild sharing.** Each copy of the addon tells the guild's other copies what the character being played has: each profession's level, and its recipes when a listener does not already hold the same list. It uses the guild's hidden addon channel (prefix `MFGH1`), sends only the played character, and `/gh share off` stops a copy sending. Whoever uploads then carries what their copy heard, so a member only needs the addon on while an uploader is online. `/gh who <part of a recipe name>` answers from what a copy has heard.
 - **OneForAll.** Guild members who use the [OneForAll](https://www.curseforge.com/wow/addons/oneforall) addon already send the recipes they know to the guild; the uploader's addon records what it hears while they are both online.
 - **A member's own file.** The companion addon saves each character's professions when they log in, and the recipes of a profession when its window is opened. Any member can then upload their own `MankriksFluffers.lua` on the Crafting page; `npm run sync` sends it too.
 
 A recipe shows two lists: who is known to have it, and who "may be able to": characters with the profession at the recipe's level or above whose recipes the site has not seen. A recipe that is bought or found is not learned by reaching the level, so the second list is who to ask.
 
-Each fact keeps its date and the newest wins. The level comes from the member's file (the guild list would supply it only in a client that reports real levels). The recipes come from the member's file or from OneForAll, and a list from OneForAll only replaces one that was read before it was heard. Within the professions the guild list covers, a character it does not name has dropped that profession. Neither the guild list nor OneForAll claims a character for anyone.
+Each fact keeps its date and the newest wins. The level comes from the member's file or from guild sharing, which is that character's own copy of the addon speaking (the guild list would supply it only in a client that reports real levels). The recipes come from those two or from OneForAll, and a list from OneForAll only replaces one that was read before it was heard. Within the professions the guild list covers, a character it does not name has dropped that profession. Neither the guild list nor OneForAll claims a character for anyone.
 
 Rules for a member's own file:
 
@@ -143,7 +144,7 @@ The addon is called **Mankrik's Fluffers Guildhall** in game: the folder is `Man
 - **Guild bank**: each tab, as you click on it. The game only knows a tab's contents once you have opened it.
 - **Professions**: the levels of the character you are playing, at login, and the recipes of each profession window you open.
 - **The guild's professions**: every character's professions and levels, read with the roster from the game's own list.
-- **Recipes from OneForAll**: what guild members with that addon send to the guild while you are online. The addon only listens; it sends nothing itself.
+- **Recipes from OneForAll**: what guild members with that addon send to the guild while you are online. The addon only listens to OneForAll; it never sends on its prefix.
 
 **Giving it to members.** The site serves the addon as `/MankriksFluffers.zip`, packed from `addon/MankriksFluffers` on every build (`scripts/zip-addon.mjs`), and the Crafting page links to it with install steps. Members unzip it into `Interface/AddOns` and restart the game. A new version reaches them when they download it again, so tell them when one matters. The `/addon` page has the download button and install steps for Windows and Mac; it is open to anyone with the link, so it can be posted in Discord, and `/addon` in Discord replies with that link. The addon writes its version into the saved file, and both upload pages say when a file came from an older version than the one the site serves. Bump `## Version` in the `.toc` whenever the addon changes, or nobody is told.
 

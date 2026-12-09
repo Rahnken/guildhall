@@ -34,7 +34,10 @@ function Addon() {
         <p className="text-sm text-stone-300">
           A small addon that reads your professions and recipes in game, so the
           guild’s site knows who can make what without anyone typing it in. It
-          sends nothing anywhere by itself and never records officer notes.
+          tells guildmates who have the addon what the character you are playing
+          can make, and sends nothing anywhere else. Type{' '}
+          <code className="text-sky-300">/gh share off</code> in game to stop
+          that. It never records officer notes.
         </p>
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <a

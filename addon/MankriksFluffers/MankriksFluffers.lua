@@ -5,14 +5,16 @@
 --   MankriksFluffersDB.guilds["Guild - Realm"].bank     each bank tab you have opened
 --   MankriksFluffersDB.guilds["Guild - Realm"].raids    who came to each raid (Raid.lua)
 --   MankriksFluffersDB.guilds["Guild - Realm"].professions   every character's professions
---   MankriksFluffersDB.guilds["Guild - Realm"].heard    recipes heard from OneForAll
---                                                       (both in GuildProfessions.lua)
+--   MankriksFluffersDB.guilds["Guild - Realm"].heard    professions heard from guildmates
+--                                         (GuildProfessions.lua and Share.lua)
 -- and one record per character you play:
 --   MankriksFluffersDB.characters["Name - Realm"].professions   levels and recipes
 -- The game only writes SavedVariables on logout or /reload. After that the
 -- website's sync script (or its upload page) reads the file.
 --
--- Nothing here is sent anywhere by the addon itself, and officer notes are
+-- The one thing the addon sends is the played character's professions, to
+-- guildmates who have the addon, over the guild's addon channel (Share.lua;
+-- /gh share off stops it). Nothing goes anywhere else, and officer notes are
 -- never recorded.
 
 -- The table the game shares between this addon's files; Icons.lua puts
@@ -32,7 +34,16 @@ local forcedOffline, previousOffline = false, nil
 -- Set by /gh scan so the next saved roster is reported in chat.
 local announce = false
 
-local function say(text) print(PREFIX .. text) end
+-- Lines are printed to chat, except while /gh status gathers them for its
+-- window.
+local gathered
+local function say(text)
+    if gathered then
+        gathered[#gathered + 1] = text
+    else
+        print(PREFIX .. text)
+    end
+end
 
 local function ago(stamp)
     if not stamp then return "never" end
@@ -131,7 +142,20 @@ end
 -- last saved, so it can offer to save.
 local function changed(name, what)
     if shared.professionChanged then shared.professionChanged(name, what) end
+    -- And Share.lua, so the guild hears about it.
+    if shared.shareChanged then shared.shareChanged() end
 end
+
+-- What the addon has been doing this session, newest last, for the window
+-- (Window.lua). Kept in memory only.
+shared.activity = {}
+function shared.log(text)
+    local lines = shared.activity
+    lines[#lines + 1] = {at = time(), text = text}
+    if #lines > 200 then table.remove(lines, 1) end
+    if shared.activityChanged then shared.activityChanged() end
+end
+local log = shared.log
 
 -- What Raid.lua needs from here.
 shared.say, shared.shortName, shared.unitName = say, shortName, unitName
@@ -182,6 +206,8 @@ local function readRoster()
     return members, total
 end
 
+shared.requestRoster = requestRoster
+
 local function restoreOfflineSetting()
     if forcedOffline then
         forcedOffline = false
@@ -208,6 +234,8 @@ local function scanRoster(force)
         -- Offline members are hidden. Show them for a moment and read again
         -- when the game sends the full list.
         if not forcedOffline and SetGuildRosterShowOffline then
+            log("Roster: " .. #members .. " of " .. total ..
+                    " members showing; showing offline members to read all.")
             forcedOffline = true
             previousOffline = GetGuildRosterShowOffline and
                                   GetGuildRosterShowOffline() or false
@@ -222,6 +250,7 @@ local function scanRoster(force)
     guild.rosterAt = time()
     guild.rosterBy = playerName()
     lastScan = time()
+    log("Roster saved: " .. total .. " members.")
     if shared.pruneHeard then shared.pruneHeard() end
     -- Everyone's professions next. That read wants offline members showing
     -- too, so the setting is put back only once it has ended.
@@ -318,6 +347,8 @@ local function characterRecord()
     end
     return character
 end
+
+shared.characterRecord = characterRecord
 
 local function professionRecord(character, name)
     local profession = character.professions[name]
@@ -611,7 +642,26 @@ local function tabardColors()
     return tabard
 end
 
-local function status()
+local statusLines
+
+-- What /gh status says, as lines. Window.lua shows them; without it, or
+-- with "/gh status chat", they go to chat.
+local function statusText()
+    gathered = {}
+    local ok, problem = pcall(statusLines)
+    local lines = gathered
+    gathered = nil
+    if not ok then lines[#lines + 1] = "status failed: " .. tostring(problem) end
+    return lines
+end
+shared.statusText = statusText
+
+local function status(inChat)
+    if not inChat and shared.showWindow and shared.showWindow() then return end
+    for _, line in ipairs(statusText()) do say(line) end
+end
+
+statusLines = function()
     local guild = guildRecord()
     if not guild then
         say("this character is not in a guild.")
@@ -629,6 +679,7 @@ local function status()
     for _ in pairs(guild.bank and guild.bank.tabs or {}) do tabs = tabs + 1 end
     say(tabs .. " bank tab(s) saved. Open a tab at the guild bank to save it.")
     if shared.guildProfessionStatus then shared.guildProfessionStatus(ago) end
+    if shared.shareStatus then shared.shareStatus() end
     local character = characterRecord()
     local listed = {}
     for name, profession in pairs(character and character.professions or {}) do
@@ -740,6 +791,10 @@ SlashCmdList["MANKRIKSFLUFFERS"] = function(msg)
         else
             say("type /reload to save.")
         end
+    elseif command == "share" or command == "who" then
+        if shared.shareCommand then
+            shared.shareCommand(command, (msg or ""):match("^%s*%S+%s*(.*)$"))
+        end
     elseif command == "button" then
         if shared.toggleButton then shared.toggleButton() end
     elseif command == "raid" then
@@ -748,10 +803,13 @@ SlashCmdList["MANKRIKSFLUFFERS"] = function(msg)
             shared.raid.command((msg or ""):match("^%s*%S+%s*(.*)$"))
         end
     elseif command == "" or command == "status" then
-        status()
+        status((msg or ""):lower():find("chat", 1, true) ~= nil)
     else
-        say("/gh status shows what is saved; /gh scan saves the roster now; " ..
+        say("/gh status shows what is saved (/gh status chat prints it); " ..
+                "/gh scan saves the roster now; " ..
                 "/gh sync reloads the interface so the game saves it; " ..
+                "/gh who <recipe> finds a guildmate who can make it; " ..
+                "/gh share off stops telling the guild your professions; " ..
                 "/gh raid takes a raid roster from the website; " ..
                 "/gh button turns the save button off or on.")
     end

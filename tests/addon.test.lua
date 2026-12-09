@@ -43,7 +43,10 @@ function GetGuildRosterInfo(i)
 end
 function GetGuildRosterLastOnline(i) if members[i][9] then return nil end return 0, 0, 2, 3 end
 function GetGuildRosterShowOffline() return showOffline end
-function SetGuildRosterShowOffline(v) showOffline = v; toggles = toggles + 1 end
+-- After a fresh login the real client says offline members are showing (it remembers the
+-- setting) while its profession list holds only online members, until the setting is set again.
+local tradeStale = false
+function SetGuildRosterShowOffline(v) showOffline = v; toggles = toggles + 1; if v then tradeStale = false end end
 function GuildRoster() requests = requests + 1 end
 function GetCurrentGuildBankTab() return 2 end
 function GetNumGuildBankTabs() return 3 end
@@ -70,7 +73,7 @@ local function tradeRows()
     rows[#rows + 1] = {h[1], h[3], 1, h[2], 0, 0, #all}
     if not h[3] then
       for _, m in ipairs(all) do
-        if (showOffline and not tradeLag) or m[2] then
+        if (showOffline and not tradeLag and not tradeStale) or m[2] then
           rows[#rows + 1] = {h[1], nil, nil, nil, nil, nil, nil, m[1], m[1], "Class", m[2], "Zone", m[3]}
         end
       end
@@ -148,7 +151,7 @@ fire("GUILD_ROSTER_UPDATE")           -- full list now
 assert(#g.roster == 5, "full roster saved")
 assert(showOffline == false, "setting restored")
 fire("GUILD_ROSTER_UPDATE")           -- the update caused by restoring: throttled
-assert(toggles == 2, "no toggle loop, got " .. toggles)
+assert(toggles == 3, "no toggle loop (on for the roster, set again for the professions, off), got " .. toggles)
 assert(g.roster[1].name == "Thrall" and g.roster[1].class == "WARRIOR")
 assert(g.roster[3].lastOnlineHours == 51 and g.roster[1].lastOnlineHours == nil)
 for _, m in ipairs(g.roster) do for _, v in pairs(m) do assert(v ~= "officer secret") end end
@@ -181,6 +184,12 @@ local before = toggles
 now = now + 400; fire("GUILD_ROSTER_UPDATE")
 assert(g.professions.at == now and #g.professions.members == 3, "offline members' professions read without the roster scan's help")
 assert(showOffline == false and toggles == before + 2 and GetNumGuildTradeSkill() == 3, "shown for the read, then hidden again")
+-- A setting left on from the last session: the client reports it on, the list is still online-only.
+showOffline = true; tradeStale = true
+now = now + 400; fire("GUILD_ROSTER_UPDATE")
+assert(g.professions.at == now and #g.professions.members == 3, "set again even though the client said it was on")
+assert(showOffline == true, "and left on, as the player had it")
+showOffline = false
 rosterShowsAll = false
 -- The real game fills the list in a moment after offline members are shown: the read waits for it.
 local timers = {}
@@ -199,9 +208,12 @@ runTimers(); assert(#timers == 0, "the timer stops once the read has ended")
 tradeLag = true; g.professions.at = 1
 now = now + 400; fire("GUILD_ROSTER_UPDATE"); fire("GUILD_ROSTER_UPDATE")
 runTimers(); assert(showOffline == true and #timers == 1, "looks again once a second")
-now = now + 11; runTimers()
-assert(g.professions.at == 1 and showOffline == false and #timers == 0 and GetNumGuildTradeSkill() == 3, "gives up after ten seconds")
-tradeLag = false; C_Timer = nil
+now = now + 31; runTimers()
+assert(g.professions.at == 1 and showOffline == false and #timers == 1 and GetNumGuildTradeSkill() == 3, "gives up after thirty seconds, with one timer left: a later try")
+-- That later try saves it once the game has the whole list.
+tradeLag = false; now = now + 30; runTimers()
+assert(g.professions.at == now and showOffline == false and #timers == 0, "tried again later, and saved")
+C_Timer = nil
 -- Recipes heard from OneForAll users in the guild.
 assert(prefixes.OFAPR, "asks the game for OneForAll's guild messages")
 local function enc(n) local d, s = "0123456789abcdefghijklmnopqrstuvwxyz", "" repeat s = d:sub(n % 36 + 1, n % 36 + 1) .. s; n = math.floor(n / 36) until n == 0 return s end
@@ -373,4 +385,115 @@ assert(#missing == 1 and missing[1] == "Pug-Otherrealm" and #extra == 4, "missin
 assert(R.summary() == "Barrow Deeps: 4 players, 3 here.")
 slash("raid")                         -- no window on this fake client: says so, no error
 slash("raid clear"); assert(g.raid == nil and g.raids[7] ~= nil, "clearing keeps who came")
+
+-- Guild sharing between copies of the addon (Share.lua).
+local sent, due = {}, {}
+C_Timer = { After = function(_, fn) due[#due + 1] = fn end }
+local function run() local n = 0 while #due > 0 and n < 500 do local d = due; due = {}; for _, fn in ipairs(d) do fn() end n = n + 1 end end
+local throttle = 0
+C_ChatInfo.SendAddonMessage = function(prefix, text, channel)
+  if throttle > 0 then throttle = throttle - 1; return 3 end
+  sent[#sent + 1] = text; assert(prefix == "MFGH1" and channel == "GUILD" and #text <= 255, "guild channel, own prefix, short enough"); return 0
+end
+local function sentLike(pattern) for _, text in ipairs(sent) do if text:match(pattern) then return text end end end
+local function gh(message, sender) handler(nil, "CHAT_MSG_ADDON", "MFGH1", message, "GUILD", sender or "Hamuul-Testrealm") end
+local function sumOf(ids) local s = 0 for _, id in ipairs(ids) do s = (s * 31 + id) % 2147483647 end return s end
+c.professions.Cooking.recipes = { ["Linen Bag"] = "spell:3755", ["Bolt of Linen Cloth"] = "spell:2963", ["Odd One"] = "item:4238", ["No Id"] = true }
+c.professions.Cooking.scannedAt = now
+-- After login it says hello, what this character has, and which professions that is.
+fire("PLAYER_ENTERING_WORLD"); assert(prefixes.MFGH1 and #sent == 0, "listens at once, speaks later"); run()
+assert(sent[1] == "H\t9.9.9", "hello first, with its version")
+local mineSum = sumOf({2963, 3755, 100004238})
+assert(sentLike("^S\tCooking\t13\t75\t3\t" .. mineSum .. "\t" .. now .. "$"), "a summary: level, count of recipes with an id, checksum, when read")
+assert(sent[#sent]:match("^P\t") and sent[#sent]:find("Cooking", 1, true), "then the professions it has")
+-- Asked for the list, it sends it once however many ask.
+sent = {}; gh("W\tRahn Ken\tCooking"); gh("W\tRahn Ken\tCooking", "Cairne"); gh("W\tHamuul\tCooking", "Cairne"); run()
+assert(#sent == 2 and sent[1]:match("^B\tCooking\t1\t%w+\t13\t75\t" .. now .. "$"), "one list for two requests, none for somebody else's")
+assert(sent[2]:match("^D\tCooking\t1\t%w+\t" .. enc(2963) .. "," .. enc(3755) .. ",i" .. enc(4238) .. "$"), "ids in base 36, an item marked")
+-- A long list goes out in packets that fit a message.
+local long = {}; for i = 1, 300 do long["R" .. i] = "spell:" .. (1245000 + i) end
+c.professions.Cooking.recipes = long; now = now + 61; sent = {}; gh("W\tRahn Ken\tCooking"); run()
+local packets = tonumber(sent[1]:match("^B\tCooking\t(%d+)")); assert(packets > 1 and #sent == packets + 1, "several packets")
+-- A throttled message is tried again; in combat nothing is sent.
+now = now + 61; sent = {}; throttle = 2; gh("W\tRahn Ken\tCooking"); run(); assert(#sent == packets + 1, "throttled messages are retried")
+now = now + 61; sent = {}; local fighting = true; function InCombatLockdown() return fighting end
+gh("W\tRahn Ken\tCooking"); for _ = 1, 3 do local d = due; due = {}; for _, fn in ipairs(d) do fn() end end
+assert(#sent == 0, "silent in combat"); fighting = false; run(); assert(#sent == packets + 1, "and sent after it")
+-- Hearing a guildmate's summary: asks for the list when it differs from what is held.
+local theirs = sumOf({2330, 2331, 100000118})
+sent = {}; g.heard.Hamuul.Alchemy = nil
+gh("S\tAlchemy\t300\t300\t3\t" .. theirs .. "\t" .. (now - 50)); run()
+assert(#sent == 1 and sent[1] == "W\tHamuul\tAlchemy", "asks for a list it does not hold")
+gh("B\tAlchemy\t2\tq1\t300\t300\t" .. (now - 50)); gh("D\tAlchemy\t2\tq1\ti" .. enc(118)); assert(g.heard.Hamuul.Alchemy == nil, "not until it is whole")
+gh("D\tAlchemy\t1\tq1\t" .. enc(2331) .. "," .. enc(2330))
+local got = g.heard.Hamuul.Alchemy
+assert(got.from == "guildhall" and got.skill == 300 and got.max == 300 and got.at == now - 50 and got.heard == now, "saved with its level and when it was read")
+assert(#got.recipes == 2 and got.recipes[1] == 2330 and #got.items == 1 and got.items[1] == 118 and got.sum == theirs, "spells and items apart, same checksum as the sender's")
+-- The same list again is not asked for; only its level is taken.
+sent = {}; gh("S\tAlchemy\t305\t315\t3\t" .. theirs .. "\t" .. now); run()
+assert(#sent == 0 and g.heard.Hamuul.Alchemy.skill == 305 and g.heard.Hamuul.Alchemy.at == now, "a known list costs one short message")
+-- Somebody else already asked: no second request. A profession with no recipes needs no list.
+gh("W\tJaina\tCooking", "Cairne"); gh("S\tCooking\t50\t75\t4\t99\t" .. now, "Jaina"); gh("S\tMining\t120\t150\t0\t0\t" .. now, "Jaina"); run()
+assert(#sent == 0 and g.heard.Jaina.Mining.skill == 120 and #g.heard.Jaina.Mining.recipes == 0, "one request serves everyone; a level alone is saved")
+-- OneForAll's list does not replace this addon's; the professions message drops only this addon's.
+ofa("B\tAlchemy\t#0.zz"); assert(#g.heard.Hamuul.Alchemy.recipes == 2, "kept over OneForAll's")
+gh("P\tMining", "Jaina"); assert(g.heard.Jaina.Mining and g.heard.Jaina.Cooking and g.heard.Jaina.Cooking.from == "oneforall", "OneForAll's list is not this addon's to drop")
+gh("P\t", "Jaina"); assert(g.heard.Jaina.Mining == nil, "a dropped profession is forgotten")
+-- A list that stalls is given up on. Strangers, whispers and its own echo are ignored.
+gh("B\tAlchemy\t2\tq2\t1\t1\t1"); gh("D\tAlchemy\t1\tq2\t" .. enc(5)); now = now + 11; gh("D\tAlchemy\t2\tq2\t" .. enc(6))
+assert(#g.heard.Hamuul.Alchemy.recipes == 2, "a stalled list changes nothing")
+gh("S\tMining\t1\t1\t0\t0\t1", "Stranger"); gh("S\tMining\t1\t1\t0\t0\t1", "Rahn Ken"); handler(nil, "CHAT_MSG_ADDON", "MFGH1", "S\tMining\t1\t1\t0\t0\t1", "WHISPER", "Hamuul")
+assert(g.heard.Stranger == nil and g.heard["Rahn Ken"] == nil and g.heard.Hamuul.Mining == nil)
+-- A newcomer's hello is answered with summaries, but not twice in a minute.
+now = now + 61; sent = {}; gh("H\t10.0.1", "Cairne"); gh("H\t0.1.0", "Jaina"); run(); assert(sentLike("^S\tCooking") and sentLike("^P\t"), "answers a hello")
+sent = {}; gh("H\t0.8.0", "Cairne"); run(); assert(#sent == 0, "not again so soon")
+-- A new recipe or level is told to the guild.
+now = now + 5; sent = {}; S.shareChanged(); S.shareChanged(); run(); assert(sentLike("^S\tCooking") and not sentLike("^H"), "a change sends new summaries")
+-- /gh who finds a maker by part of a recipe's name, from what was heard and what this character knows.
+function GetSpellInfo(id) return ({ [2330] = "Minor Healing Potion", [2331] = "Minor Mana Potion" })[id] end
+function GetItemInfo(id) return id == 118 and "Minor Healing Draught" or nil end
+local chat = {}; local realPrint = print; function print(...) chat[#chat + 1] = table.concat({...}, " ") end
+slash("who healing")
+assert(#chat == 2 and chat[1]:find("Minor Healing Draught: Hamuul (Alchemy 305, online).", 1, true) and chat[2]:find("Minor Healing Potion: Hamuul", 1, true), "who can make it: " .. table.concat(chat, " | "))
+chat = {}; slash("who r12"); assert(chat[1]:find("Rahn Ken (Cooking 13", 1, true), "this character's own recipes count")
+chat = {}; slash("who zz"); assert(#chat == 1 and chat[1]:find("/gh who", 1, true), "too short a search is refused")
+-- Switched off, nothing at all is sent, but it still hears; on again, it says what it has.
+chat = {}; slash("share off"); assert(MankriksFluffersDB.share == false and chat[1]:find("off", 1, true))
+now = now + 120; sent = {}; gh("H\t0.8.0", "Cairne"); gh("W\tRahn Ken\tCooking"); gh("S\tCooking\t60\t75\t4\t98\t" .. now, "Hamuul"); S.shareChanged(); run()
+gh("S\tMining\t130\t150\t0\t0\t" .. now, "Jaina")
+assert(#sent == 0 and g.heard.Jaina.Mining.skill == 130, "off: silent, still listening")
+slash("share on"); run(); assert(MankriksFluffersDB.share == nil and sentLike("^S\tCooking"), "on again")
+chat = {}; slash("status"); print = realPrint
+local said = table.concat(chat, " | "); assert(said:find("a guildmate has version 10.0.1 of this addon; yours is 9.9.9", 1, true) and said:find("with this addon", 1, true) and said:find("seen arriving there", 1, true), "status mentions a newer version: " .. said)
+C_Timer = nil
+-- What happened this session is kept for the window, newest last.
+local did = {}; for _, line in ipairs(S.activity) do did[#did + 1] = line.text end; did = table.concat(did, " | ")
+for _, expected in ipairs({ "Roster saved: ", "Guild professions saved: 3 entries in 2 professions", "Waiting up to 30 seconds", "Trying again in 30 seconds", "OneForAll: heard Hamuul's Alchemy, 3 recipes.", "Sharing: telling the guild about Alchemy, Cooking.", "Sharing: asking Hamuul for the Alchemy list (3 recipes).", "Sharing: saved Hamuul's Alchemy 300, 3 recipes.", "the game is throttling", "in combat, holding", "Cairne is online with the addon (version 10.0.1)" }) do
+  assert(did:find(expected, 1, true), "activity mentions: " .. expected)
+end
+assert(#S.activity <= 200 and type(S.statusText()[1]) == "string", "a bounded log, and the status as lines")
+-- The window, on a stand-in client that takes any call: it builds, fills in and stays current.
+local function widget()
+  local w = { shown = false, texts = {}, scripts = {} }
+  return setmetatable(w, { __index = function(_, method)
+    if method == "SetScript" then return function(self, name, fn) self.scripts[name] = fn end end
+    if method == "SetText" then return function(self, t) self.said = t end end
+    if method == "Show" then return function(self) self.shown = true end end
+    if method == "IsShown" then return function(self) return self.shown end end
+    if method == "GetStringHeight" then return function() return 100 end end
+    if method == "CreateFontString" then return function() return widget() end end
+    return function() end
+  end })
+end
+local made = {}; local realCreate = CreateFrame
+CreateFrame = function(kind, name) local w = widget(); made[#made + 1] = { kind, name, w }; return w end
+UISpecialFrames = {}
+assert(S.showWindow() == true, "the window opens")
+local win = made[1][3]
+assert(made[1][2] == "MankriksFluffersWindow" and UISpecialFrames[1] == "MankriksFluffersWindow", "named, so Escape closes it")
+assert(win.status.said:find("roster saved", 1, true) and win.activity.said:find("Sharing:", 1, true), "shows what is saved and what has happened")
+S.log("Something new."); assert(win.activity.said:find("Something new.", 1, true), "a new line of activity shows at once")
+win.scripts.OnUpdate(win, 1.5); assert(win.status.said:find("roster saved", 1, true), "kept current while open")
+local before = #made; slash("status"); assert(#made == before, "/gh status reuses the window")
+CreateFrame = realCreate
 io.write("addon logic OK\n")

@@ -1,10 +1,12 @@
 -- Guild professions: what the addon learns about the guild's other
 -- characters, so that one person uploading covers everyone.
 --
--- Two sources, neither of which needs the other player to have this addon:
+-- Two sources, neither of which needs the other player to have this addon
+-- (Share.lua adds a third, from those who do):
 --
 --   The game's own guild profession list. It names every character with a
---   profession and their skill level, online or not, but no recipes.
+--   profession, online or not, but no recipes, and in the Forever client no
+--   level either: every level in it is 1.
 --     MankriksFluffersDB.guilds["Guild - Realm"].professions
 --       = { at, by, listed = { "Alchemy", ... },
 --           members = { { name, profession, skill }, ... } }
@@ -17,6 +19,7 @@
 
 local _, shared = ...
 local say = shared.say
+local log = shared.log
 
 ---------------------------------------------------------------------------
 -- The game's guild profession list
@@ -26,9 +29,9 @@ local say = shared.say
 -- shown and its headers are opened. In case another client takes a moment
 -- over it, a read that is short of what the headers say is tried again, on
 -- the game's own update events and once a second, for this long.
-local WAIT_SECONDS = 10
+local WAIT_SECONDS = 30
 
--- The read in progress: { done, deadline, opened, hidOffline }, or nil.
+-- The read in progress: { done, deadline, opened, hidOffline, began }, or nil.
 local waiting
 -- Why the last read was not saved, for /gh scan and /gh status.
 local problem
@@ -62,9 +65,13 @@ end
 local function showOffline()
     if type(GetGuildRosterShowOffline) ~= "function" or
         type(SetGuildRosterShowOffline) ~= "function" then return false end
-    if GetGuildRosterShowOffline() then return false end
+    -- Set even when the client says they are showing already. The setting
+    -- is remembered between sessions, but after a fresh login the profession
+    -- list holds only online members until it is set again, while the client
+    -- goes on answering that it is on.
+    local hidden = not GetGuildRosterShowOffline()
     SetGuildRosterShowOffline(true)
-    return true
+    return hidden
 end
 
 local function putBack(opened, hidOffline)
@@ -123,6 +130,10 @@ local function attempt(guild)
         return nil
     end
     problem = nil
+    log("Guild professions saved: " .. #members .. " entries in " ..
+            #listed .. " professions" ..
+            (waiting and (", after waiting " .. (time() - waiting.began) ..
+                " seconds") or "") .. ".")
     guild.professions = {
         at = time(),
         by = shared.unitName("player"),
@@ -132,12 +143,32 @@ local function attempt(guild)
     return #members
 end
 
+-- Just after login the game can hold a short list for longer than a read
+-- waits. A read that gave up is tried again later, this many times.
+local LATER_SECONDS = 30
+local laterLeft = 2
+
 local function finish(saved)
     local was = waiting
     waiting = nil
     if was then
         putBack(was.opened, was.hidOffline)
         was.done(saved, problem)
+    end
+    if saved then
+        laterLeft = 2
+    elseif was and laterLeft > 0 then
+        laterLeft = laterLeft - 1
+        log("Guild professions: gave up after " .. WAIT_SECONDS ..
+                " seconds (" .. tostring(problem) .. "). Trying again in " ..
+                LATER_SECONDS .. " seconds.")
+        C_Timer.After(LATER_SECONDS, function()
+            if not waiting then shared.scanGuildProfessions() end
+        end)
+    elseif was then
+        log("Guild professions: gave up (" .. tostring(problem) ..
+                "). The next roster scan tries again.")
+        laterLeft = 2
     end
 end
 
@@ -153,9 +184,26 @@ local function retry()
 end
 shared.retryGuildProfessions = retry
 
+-- Asks the server for the roster and the guild's professions again. Showing
+-- offline members changes what the client is willing to list, but the list
+-- it holds may only change when the server next answers, and the server
+-- answers a roster request at most every ten seconds.
+local function ask()
+    if shared.requestRoster then shared.requestRoster() end
+    if type(QueryGuildRecipes) == "function" then pcall(QueryGuildRecipes) end
+end
+
 local function tick()
     retry()
-    if waiting then C_Timer.After(1, tick) end
+    if not waiting then return end
+    local waited = time() - waiting.began
+    if waited > 0 and waited % 6 == 0 then
+        log("Guild professions: still short after " .. waited ..
+                " seconds (" .. tostring(problem) .. ", " ..
+                (GetNumGuildTradeSkill() or 0) .. " rows); asking the server again.")
+        ask()
+    end
+    C_Timer.After(1, tick)
 end
 
 -- Saves every guild character's professions, showing offline members for
@@ -179,14 +227,19 @@ function shared.scanGuildProfessions(done)
         putBack(opened, hidOffline)
         return done(saved, problem)
     end
+    log("Guild professions: the game's list is short (" .. tostring(problem) ..
+            ", " .. (GetNumGuildTradeSkill() or 0) .. " rows). Offline members " ..
+            (hidOffline and "were hidden; now showing them" or
+                "were already showing") .. ". Waiting up to " .. WAIT_SECONDS ..
+            " seconds for the rest.")
     waiting = {
         done = done,
         deadline = time() + WAIT_SECONDS,
+        began = time(),
         opened = opened,
         hidOffline = hidOffline
     }
-    -- Asks the game for the list afresh, where the client has the call.
-    if type(QueryGuildRecipes) == "function" then pcall(QueryGuildRecipes) end
+    ask()
     C_Timer.After(1, tick)
 end
 
@@ -211,6 +264,7 @@ local function onRoster(guild, who)
     end
     return false
 end
+shared.onRoster = onRoster
 
 local function sorted(set)
     local list = {}
@@ -232,11 +286,17 @@ end
 local function save(guild, who, profession, set)
     guild.heard = guild.heard or {}
     guild.heard[who] = guild.heard[who] or {}
+    -- What this addon's own copies send says more (a level, when it was
+    -- read), so a list from one of them is kept.
+    local known = guild.heard[who][profession]
+    if known and known.from == "guildhall" then return end
     guild.heard[who][profession] = {
         from = "oneforall",
         at = time(),
         recipes = sorted(set)
     }
+    log("OneForAll: heard " .. who .. "'s " .. profession .. ", " ..
+            #guild.heard[who][profession].recipes .. " recipes.")
 end
 
 -- One OneForAll guild message. The forms, fields split by tabs:
@@ -344,14 +404,28 @@ function shared.guildProfessionStatus(ago)
     local guild = shared.guildRecord()
     if not guild then return end
     local scan = guild.professions
-    local heard = 0
+    local ours, theirs = 0, 0
     for _, professions in pairs(guild.heard or {}) do
-        if next(professions) then heard = heard + 1 end
+        local ourCopy, oneForAll = false, false
+        for _, list in pairs(professions) do
+            if list.from == "guildhall" then
+                ourCopy = true
+            else
+                oneForAll = true
+            end
+        end
+        if ourCopy then
+            ours = ours + 1
+        elseif oneForAll then
+            theirs = theirs + 1
+        end
     end
+    if waiting then say("guild professions: reading the game's list now…") end
     say("guild professions " ..
             (scan and ("saved " .. ago(scan.at) .. " (" .. #scan.members ..
                 " entries)") or "not saved yet") ..
-            (problem and (", last try: " .. problem) or "") ..
-            "; recipes heard from " .. heard ..
-            " character(s) with OneForAll.")
+            (problem and (", a later read came up short (" .. problem ..
+                ") and will be tried again") or "") ..
+            "; heard from " .. ours .. " character(s) with this addon and " ..
+            theirs .. " with OneForAll.")
 end

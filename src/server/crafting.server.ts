@@ -113,6 +113,12 @@ for (const recipe of recipes) {
   }
 }
 
+/** The recipes of a profession that make an item; one per faction at most. */
+export const recipesMaking = (
+  profession: string,
+  itemId: number,
+): Array<Recipe> => byItem.get(`${profession}|${itemId}`) ?? []
+
 /**
  * The catalogue recipes an addon's entry stands for: by the game's own id
  * when it gave one, otherwise by name. Two recipes can share a name (one per

@@ -1,7 +1,7 @@
 /** Stores an uploaded snapshot and announces what changed. */
 import { prisma } from '#/db'
 import { parseSnapshot } from '#/lib/snapshot'
-import { recipeBySpell } from './crafting.server'
+import { recipeBySpell, recipesMaking } from './crafting.server'
 import { postToChannel } from './discord.server'
 
 export type IngestResult = {
@@ -15,7 +15,7 @@ export type IngestResult = {
   raidsRecorded: number
   /** Professions added, removed or given a newer level by the guild list. */
   professionsUpdated: number
-  /** Recipe lists heard from other addons that were newer than what was held. */
+  /** Professions heard from other addons that were newer than what was held. */
   recipeListsHeard: number
 }
 
@@ -221,27 +221,60 @@ export async function ingest(
       }
     }
 
-    // Recipe lists other addons sent to the guild. A list replaces the one
-    // held only when it was heard after that one was read, and it never
-    // adds or removes a profession's level, nor claims a character.
+    // What other addons sent to the guild. OneForAll sends a recipe list and
+    // nothing else. A character's own copy of this addon sends the level
+    // too, dated by when that copy read it, so it stands beside an upload
+    // of the character's own file: the newer of the two wins, level and
+    // recipes each by their own date. Neither claims a character.
     for (const list of snapshot.heard) {
       const characterId = characterIds.get(list.name)
       if (characterId === undefined) continue
       const heardAt = new Date(list.heardAt * 1000)
-      const spellIds = list.spellIds.filter(
-        (id) => recipeBySpell.get(id)?.profession === list.profession,
-      )
+      if (heardAt.getTime() > Date.now() + 24 * 60 * 60 * 1000) continue
+      const ours = list.from === 'guildhall'
+      const spellIds = [
+        ...new Set([
+          ...list.spellIds.filter(
+            (id) => recipeBySpell.get(id)?.profession === list.profession,
+          ),
+          ...list.itemIds.flatMap((itemId) =>
+            recipesMaking(list.profession, itemId)
+              .filter(
+                (r) => !r.side || snapshot.guild.faction.startsWith(r.side),
+              )
+              .map((r) => r.spellId),
+          ),
+        ]),
+      ]
       // Ids the site's recipe list does not have: nothing to show for them.
-      if (list.spellIds.length > 0 && spellIds.length === 0) continue
+      const given = list.spellIds.length + list.itemIds.length
+      const unreadable = given > 0 && spellIds.length === 0
       const known = await tx.profession.findUnique({
         where: {
           characterId_name: { characterId, name: list.profession },
         },
       })
-      if (known?.recipesAt && known.recipesAt >= heardAt) continue
-      const sources = { recipesSource: list.from, recipesAt: heardAt }
+      // A level of 0 held is a placeholder: no level is known yet.
+      const level =
+        ours &&
+        list.skill > 0 &&
+        (!known || known.skill === 0 || known.scannedAt < heardAt)
+          ? { skill: list.skill, maxSkill: list.max, scannedAt: heardAt }
+          : null
+      // No recipes from this addon means none were read (a gathering skill,
+      // or a window never opened): that is not a list.
+      const recipes =
+        !unreadable &&
+        (given > 0 || !ours) &&
+        !(known?.recipesAt && known.recipesAt >= heardAt)
+          ? { recipesSource: list.from, recipesAt: heardAt }
+          : null
+      if (!level && !recipes) continue
       const saved = known
-        ? await tx.profession.update({ where: { id: known.id }, data: sources })
+        ? await tx.profession.update({
+            where: { id: known.id },
+            data: { ...level, ...recipes },
+          })
         : await tx.profession.create({
             data: {
               characterId,
@@ -249,17 +282,20 @@ export async function ingest(
               skill: 0,
               maxSkill: 0,
               scannedAt: heardAt,
-              ...sources,
+              ...level,
+              ...recipes,
             },
           })
-      await tx.knownRecipe.deleteMany({ where: { professionId: saved.id } })
-      if (spellIds.length > 0)
-        await tx.knownRecipe.createMany({
-          data: spellIds.map((spellId) => ({
-            professionId: saved.id,
-            spellId,
-          })),
-        })
+      if (recipes) {
+        await tx.knownRecipe.deleteMany({ where: { professionId: saved.id } })
+        if (spellIds.length > 0)
+          await tx.knownRecipe.createMany({
+            data: spellIds.map((spellId) => ({
+              professionId: saved.id,
+              spellId,
+            })),
+          })
+      }
       out.recipeListsHeard++
     }
 
@@ -324,7 +360,7 @@ export function summarize(r: IngestResult): string {
     )
   if (r.recipeListsHeard)
     parts.push(
-      `${r.recipeListsHeard} recipe list${r.recipeListsHeard === 1 ? '' : 's'} heard from other addons`,
+      `${r.recipeListsHeard} profession${r.recipeListsHeard === 1 ? '' : 's'} heard from guildmates’ addons`,
     )
   return parts.join(', ') || 'nothing new'
 }

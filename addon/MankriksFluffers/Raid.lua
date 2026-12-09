@@ -8,9 +8,12 @@
 -- which is: format, the event's number, its name, then each player with a
 -- role (T, H or D) and a group.
 --
--- With a roster loaded there are three things to do, each only when asked:
+-- With a roster loaded the window draws its groups, each player coloured by
+-- whether they are here, here in the wrong group, or not here. There are
+-- three things to do, each only when asked:
 --   invite    invites everyone on the roster who is not in the group
---   groups    moves raid members into the groups picked on the website
+--   groups    lists the moves that would put raid members into the groups
+--             picked on the website; asked again, makes them
 --   missing   lists who is on the roster and not here
 -- While it is loaded, everyone seen in the group is noted in SavedVariables:
 --   MankriksFluffersDB.guilds["Guild - Realm"].raids[<event>].seen
@@ -137,6 +140,7 @@ function Raid.load(text)
     end
     roster.loadedAt = time()
     guild.raid = roster
+    Raid.dropPreview()
     forget(guild)
     say("roster loaded for " .. roster.title .. ": " .. #roster.members ..
             " players. /gh raid invite, /gh raid groups, /gh raid missing.")
@@ -216,22 +220,66 @@ function Raid.invite()
     end
 end
 
--- Moves raid members into the groups picked on the website. A full group
--- is entered by swapping with someone in it who belongs elsewhere.
-function Raid.arrange()
-    if not needRoster() then return end
-    if not inRaid() then
-        say("groups can only be arranged in a raid.")
-        return
+-- Where everyone on the roster is, for the window: the groups picked on the
+-- website, each player with a state, and who is here without being on it.
+--   here     in the group, and in the right one (a party has only one)
+--   moved    in the raid, in another group: `now` is the one they are in
+--   absent   not in the group
+function Raid.panel()
+    local roster = current()
+    if not roster then return nil end
+    local raid, members = inRaid(), groupMembers()
+    local at = {}
+    for _, member in ipairs(members) do at[key(member.name)] = member.group end
+    local groups, byNumber, wanted, here = {}, {}, {}, 0
+    for _, member in ipairs(roster.members) do
+        local now = at[key(member.name)]
+        wanted[key(member.name)] = true
+        local state = "absent"
+        if now then
+            here = here + 1
+            state = (raid and now ~= member.group) and "moved" or "here"
+        end
+        local group = byNumber[member.group]
+        if not group then
+            group = {number = member.group, players = {}}
+            byNumber[member.group] = group
+            groups[#groups + 1] = group
+        end
+        group.players[#group.players + 1] = {
+            name = member.name,
+            role = member.role,
+            state = state,
+            now = now
+        }
     end
-    local leads = (UnitIsGroupLeader and UnitIsGroupLeader("player")) or
-                      (UnitIsGroupAssistant and UnitIsGroupAssistant("player"))
-    if not leads then
-        say("only the raid leader or an assistant can move people.")
-        return
+    table.sort(groups, function(a, b) return a.number < b.number end)
+    local extra = {}
+    for _, member in ipairs(members) do
+        if not wanted[key(member.name)] then
+            extra[#extra + 1] = shared.shortName(member.name)
+        end
     end
+    return {
+        groups = groups,
+        extra = extra,
+        here = here,
+        total = #roster.members
+    }
+end
+
+-- The moves that would put raid members into the groups picked on the
+-- website, in order, without making any of them. Each is
+--   {name, index, from, to}                    into a group with room
+--   {name, index, from, to, with, withIndex}   a swap with someone in a
+--                                              full group who belongs elsewhere
+-- `stuck` counts those left in the wrong group because nobody can make way.
+function Raid.plan()
+    local plan = {stuck = 0}
+    local roster = current()
+    if not roster or not inRaid() then return plan end
     local want = {}
-    for _, member in ipairs(current().members) do
+    for _, member in ipairs(roster.members) do
         want[key(member.name)] = member.group
     end
     local members, count = groupMembers(), {}
@@ -239,43 +287,155 @@ function Raid.arrange()
         member.want = want[key(member.name)]
         count[member.group] = (count[member.group] or 0) + 1
     end
-    local moved, stuck = 0, 0
-    for _, member in ipairs(members) do
-        local to = member.want
-        if to and to ~= member.group then
-            if (count[to] or 0) < GROUP_SIZE then
-                SetRaidSubgroup(member.index, to)
-                count[member.group] = count[member.group] - 1
-                count[to] = (count[to] or 0) + 1
-                member.group = to
-                moved = moved + 1
-            else
-                local other
-                for _, candidate in ipairs(members) do
-                    if candidate.group == to and candidate.want ~= to then
-                        other = candidate
-                        break
-                    end
-                end
-                if other then
-                    SwapRaidSubgroup(member.index, other.index)
-                    other.group, member.group = member.group, to
-                    moved = moved + 1
+    -- Someone in group `to` to change places with: first a player who
+    -- belongs where `member` is now, else anyone who does not belong in `to`.
+    local function makesWay(member, to)
+        for _, other in ipairs(members) do
+            if other.group == to and other.want == member.group then
+                return other
+            end
+        end
+        for _, other in ipairs(members) do
+            if other.group == to and other.want ~= to then return other end
+        end
+    end
+    -- A move can open the place another player was waiting for, so the
+    -- list is gone over until a pass moves nobody.
+    local progress = true
+    while progress do
+        progress = false
+        for _, member in ipairs(members) do
+            local to = member.want
+            if to and to ~= member.group then
+                local step = {
+                    name = shared.shortName(member.name),
+                    index = member.index,
+                    from = member.group,
+                    to = to
+                }
+                if (count[to] or 0) < GROUP_SIZE then
+                    count[member.group] = count[member.group] - 1
+                    count[to] = (count[to] or 0) + 1
+                    member.group = to
+                    plan[#plan + 1] = step
+                    progress = true
                 else
-                    stuck = stuck + 1
+                    local other = makesWay(member, to)
+                    if other then
+                        step.with = shared.shortName(other.name)
+                        step.withIndex = other.index
+                        other.group, member.group = member.group, to
+                        plan[#plan + 1] = step
+                        progress = true
+                    end
                 end
             end
         end
     end
-    say(moved == 0 and stuck == 0 and "everyone is in their group already." or
-            (moved .. " moved." ..
-                (stuck > 0 and (" " .. stuck .. " could not be: their group is full.") or
-                    "")))
+    for _, member in ipairs(members) do
+        if member.want and member.want ~= member.group then
+            plan.stuck = plan.stuck + 1
+        end
+    end
+    return plan
+end
+
+-- A plan in words, a line for each move: "Jaina: group 1 to group 2".
+function Raid.planLines(plan)
+    local lines = {}
+    for _, step in ipairs(plan) do
+        lines[#lines + 1] = step.name .. ": group " .. step.from ..
+                                " to group " .. step.to ..
+                                (step.with and
+                                    (", changing places with " .. step.with) or
+                                    "")
+    end
+    return lines
+end
+
+-- The plan last listed, as text: asking again makes its moves only while
+-- the raid still calls for exactly those.
+local pending
+function Raid.dropPreview() pending, Raid.preview = nil, nil end
+
+local function leads()
+    return (UnitIsGroupLeader and UnitIsGroupLeader("player")) or
+               (UnitIsGroupAssistant and UnitIsGroupAssistant("player"))
+end
+
+-- Moves raid members into the groups picked on the website, in two steps:
+-- the first time it only lists the moves (in the window, and in chat unless
+-- `quiet`), and asked again it makes them. Anyone can see the list; only
+-- the raid leader or an assistant can make the moves.
+function Raid.arrange(quiet)
+    if not needRoster() then return end
+    if not inRaid() then
+        say("groups can only be arranged in a raid.")
+        return
+    end
+    local plan = Raid.plan()
+    local lines = Raid.planLines(plan)
+    local stuck = plan.stuck > 0 and
+                      (" " .. plan.stuck ..
+                          " cannot be moved: their group is full.") or ""
+    if #plan == 0 then
+        pending, Raid.preview = nil, nil
+        say(plan.stuck == 0 and "everyone is in their group already." or
+                ("nobody can be moved." .. stuck))
+        return
+    end
+    local listed = table.concat(lines, "\n")
+    if pending ~= listed then
+        pending, Raid.preview = listed, lines
+        if not quiet then
+            say(#plan .. " to move:")
+            for _, line in ipairs(lines) do say("  " .. line) end
+            say("/gh raid groups again makes these moves." .. stuck)
+        end
+        return
+    end
+    if not leads() then
+        say("only the raid leader or an assistant can move people.")
+        return
+    end
+    for _, step in ipairs(plan) do
+        if step.withIndex then
+            SwapRaidSubgroup(step.index, step.withIndex)
+        else
+            SetRaidSubgroup(step.index, step.to)
+        end
+    end
+    pending, Raid.preview = nil, nil
+    say(#plan .. " moved." .. stuck)
+end
+
+-- Invites one player from the roster: a press on their name in the window.
+function Raid.inviteOne(name)
+    local invite = (C_PartyInfo and C_PartyInfo.InviteUnit) or InviteUnit
+    if type(invite) ~= "function" then
+        say("this client has no way to invite from an addon.")
+        return
+    end
+    if key(name) == key(shared.unitName("player")) then return end
+    pcall(invite, name)
+    say("invited " .. name .. ".")
+end
+
+-- Opens a whisper to a player, for the leader to type: nothing is sent.
+function Raid.whisper(name)
+    if type(ChatFrame_SendTell) == "function" then
+        pcall(ChatFrame_SendTell, name)
+    elseif type(ChatFrame_OpenChat) == "function" then
+        pcall(ChatFrame_OpenChat, "/w " .. name .. " ")
+    else
+        say("/w " .. name)
+    end
 end
 
 function Raid.clear()
     local guild = shared.guildRecord()
     if guild then guild.raid = nil end
+    Raid.dropPreview()
     say("roster cleared. What was noted about who came is kept.")
 end
 
@@ -295,10 +455,80 @@ local function button(parent, label, width, onClick)
     return b
 end
 
+-- The window is this wide: four groups side by side.
+local WIDTH, COLUMNS, COLUMN, LINE = 440, 4, 104, 14
+-- A group's block: its heading and five names, and the gap under it.
+local BLOCK = LINE * (GROUP_SIZE + 1) + 8
+-- Where the groups start, under the paste box and its hint.
+local PANEL_TOP = 96
+-- At most this many moves are written out in the window; the rest are
+-- counted. All of them are listed in chat by /gh raid groups.
+local PREVIEW_LINES = 10
+
+local ROLE_LETTER = {tank = "T", healer = "H", damage = "D"}
+-- Green, amber and grey: here, here in the wrong group, not here.
+local COLORS = {
+    here = {0.35, 0.9, 0.45},
+    moved = {1, 0.75, 0.2},
+    absent = {0.55, 0.55, 0.55}
+}
+
+-- One player's line in the window. A grey one invites on a press and opens
+-- a whisper on a right press.
+local function playerLine(parent)
+    local line = CreateFrame("Button", nil, parent)
+    line:SetSize(COLUMN, LINE)
+    line.text = line:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    line.text:SetPoint("LEFT")
+    line.text:SetWidth(COLUMN)
+    line.text:SetJustifyH("LEFT")
+    if line.text.SetWordWrap then line.text:SetWordWrap(false) end
+    if line.RegisterForClicks then
+        line:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    end
+    line:SetScript("OnClick", function(self, pressed)
+        local player = self.player
+        if not player or player.state ~= "absent" then return end
+        if pressed == "RightButton" then
+            Raid.whisper(player.name)
+        else
+            Raid.inviteOne(player.name)
+        end
+    end)
+    line:SetScript("OnEnter", function(self)
+        local player = self.player
+        if not player or not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(player.name)
+        if player.state == "absent" then
+            GameTooltip:AddLine("Not in the group.", 1, 1, 1)
+            GameTooltip:AddLine("Click to invite. Right-click to whisper.",
+                                0.6, 0.6, 0.6)
+        elseif player.state == "moved" then
+            GameTooltip:AddLine("In group " .. player.now ..
+                                    "; picked for another.", 1, 1, 1)
+        else
+            GameTooltip:AddLine("Here.", 1, 1, 1)
+        end
+        GameTooltip:Show()
+    end)
+    line:SetScript("OnLeave", function()
+        if GameTooltip then GameTooltip:Hide() end
+    end)
+    return line
+end
+
+-- What a player's line says: role letter, name, and for someone in the
+-- wrong group the one they are in now.
+function Raid.lineText(player)
+    return (ROLE_LETTER[player.role] or "?") .. "  " .. player.name ..
+               (player.state == "moved" and (" (g" .. player.now .. ")") or "")
+end
+
 local function build()
     local f = CreateFrame("Frame", "MankriksFluffersRaid", UIParent,
                           BackdropTemplateMixin and "BackdropTemplate" or nil)
-    f:SetSize(420, 190)
+    f:SetSize(WIDTH, PANEL_TOP + 44)
     f:SetPoint("CENTER")
     f:SetFrameStrata("DIALOG")
     if f.SetBackdrop then
@@ -339,25 +569,36 @@ local function build()
         Raid.refresh()
     end
     box:SetScript("OnEnterPressed", load)
-    local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    hint:SetPoint("TOPLEFT", 12, -76)
-    hint:SetText("Paste the roster string from the website, then Load.")
+    f.hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    f.hint:SetPoint("TOPLEFT", 12, -76)
+    f.hint:SetPoint("RIGHT", -12, 0)
+    f.hint:SetJustifyH("LEFT")
 
+    -- The roster panel: group headings and player lines, made as needed
+    -- and reused, then who is here without being on the roster, then the
+    -- moves "Groups" would make.
+    f.headings, f.lines = {}, {}
+    f.extra = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.extra:SetWidth(WIDTH - 24)
+    f.extra:SetJustifyH("LEFT")
+    f.moves = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.moves:SetWidth(WIDTH - 24)
+    f.moves:SetJustifyH("LEFT")
+
+    f.groups = button(f, "Groups", 70, function()
+        Raid.arrange(true)
+        Raid.refresh()
+    end)
     local row = {
         button(f, "Load", 70, load),
         button(f, "Invite", 70, function() Raid.invite(); Raid.refresh() end),
-        button(f, "Groups", 70, function() Raid.arrange() end),
-        button(f, "Missing", 70, function() Raid.missing() end),
+        f.groups,
+        button(f, "Clear", 70, function() Raid.clear(); Raid.refresh() end),
         button(f, "Close", 70, function() f:Hide() end)
     }
     for i, b in ipairs(row) do
         b:SetPoint("BOTTOMLEFT", 12 + (i - 1) * 78, 12)
     end
-    f.clear = button(f, "Clear roster", 100, function()
-        Raid.clear()
-        Raid.refresh()
-    end)
-    f.clear:SetPoint("BOTTOMLEFT", 12, 40)
     return f
 end
 
@@ -370,8 +611,104 @@ function Raid.summary()
                (#roster.members - #missing) .. " here."
 end
 
+-- The moves listed in the window, as its text; "" when none are listed.
+function Raid.previewText()
+    local lines = Raid.preview
+    if not lines then return "" end
+    local shown = {"Groups would move " .. #lines .. ":"}
+    for i = 1, math.min(#lines, PREVIEW_LINES) do
+        shown[#shown + 1] = "  " .. lines[i]
+    end
+    if #lines > PREVIEW_LINES then
+        shown[#shown + 1] = "  and " .. (#lines - PREVIEW_LINES) ..
+                                " more: /gh raid groups lists them all."
+    end
+    shown[#shown + 1] = "Press Move to make them."
+    return table.concat(shown, "\n")
+end
+
+-- Draws the roster's groups into the window and sizes it to fit.
+local function draw(f)
+    local panel = Raid.panel()
+    local used, bottom = 0, PANEL_TOP
+    for g, group in ipairs(panel and panel.groups or {}) do
+        local column, rowIndex = (g - 1) % COLUMNS, math.floor((g - 1) / COLUMNS)
+        local x, y = 12 + column * COLUMN, -(PANEL_TOP + rowIndex * BLOCK)
+        local heading = f.headings[g]
+        if not heading then
+            heading = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            f.headings[g] = heading
+        end
+        heading:ClearAllPoints()
+        heading:SetPoint("TOPLEFT", x, y)
+        heading:SetText("Group " .. group.number)
+        heading:Show()
+        for i, player in ipairs(group.players) do
+            used = used + 1
+            local line = f.lines[used]
+            if not line then
+                line = playerLine(f)
+                f.lines[used] = line
+            end
+            line.player = player
+            line:ClearAllPoints()
+            line:SetPoint("TOPLEFT", x, y - i * LINE)
+            line.text:SetText(Raid.lineText(player))
+            local color = COLORS[player.state]
+            line.text:SetTextColor(color[1], color[2], color[3])
+            line:Show()
+        end
+        bottom = PANEL_TOP + (rowIndex + 1) * BLOCK
+    end
+    for g = (panel and #panel.groups or 0) + 1, #f.headings do
+        f.headings[g]:Hide()
+    end
+    for i = used + 1, #f.lines do f.lines[i]:Hide() end
+
+    -- Under the groups: extras, then the listed moves. Each takes the
+    -- height its text needs.
+    local function under(text, value)
+        text:ClearAllPoints()
+        text:SetText(value)
+        if value == "" then
+            text:Hide()
+            return
+        end
+        text:SetPoint("TOPLEFT", 12, -bottom)
+        text:Show()
+        local lines = select(2, value:gsub("\n", "\n")) + 1
+        local height = text.GetStringHeight and text:GetStringHeight() or 0
+        bottom = bottom + math.max(height, lines * 12) + 8
+    end
+    under(f.extra, (panel and #panel.extra > 0) and
+              ("Here but not on the roster: " ..
+                  table.concat(panel.extra, ", ")) or "")
+    under(f.moves, Raid.previewText())
+
+    f.hint:SetText(panel and
+                       "Green: here. Amber: wrong group. Grey: not here " ..
+                       "(click to invite, right-click to whisper)." or
+                       "Paste the roster string from the website, then Load.")
+    f.groups:SetText(Raid.preview and "Move" or "Groups")
+    f:SetHeight(bottom + 44)
+end
+
 function Raid.refresh()
-    if window and window.status then window.status:SetText(Raid.summary()) end
+    -- A listed plan the raid no longer calls for is dropped, so "Move"
+    -- never makes moves other than the ones on show.
+    if pending and
+        table.concat(Raid.planLines(Raid.plan()), "\n") ~= pending then
+        Raid.dropPreview()
+    end
+    if not window then return end
+    window.status:SetText(Raid.summary())
+    local ok, problem = pcall(draw, window)
+    if not ok and not window.failed then
+        -- Said once: the buttons and the chat commands still work.
+        window.failed = true
+        say("the roster panel could not be drawn (" .. tostring(problem) ..
+                "). /gh raid missing and /gh raid groups say the same in chat.")
+    end
 end
 
 function Raid.show()

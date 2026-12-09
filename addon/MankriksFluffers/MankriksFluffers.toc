@@ -2,7 +2,7 @@
 ## Title: |cff7dd3fcMankrik's Fluffers Guildhall|r
 ## Notes: Records the guild roster, guild bank and the guild's professions for the Mankrik's Fluffers guild website. Shares your current character's professions with guildmates who have the addon (/gh share off stops it); nothing is sent anywhere else.
 ## Author: Rahnken
-## Version: 0.8.1
+## Version: 0.9.0
 ## X-License: GPL-3.0-or-later
 ## IconTexture: Interface\AddOns\MankriksFluffers\icon
 ## X-Website: https://github.com/Rahnken/guildhall

@@ -786,8 +786,8 @@ export function RaidPlanner({
       </div>
       <p className="text-xs text-stone-500">
         {published
-          ? 'Members see this roster, and the raid’s post in Discord follows it.'
-          : 'Members see the roster, and who is on the bench, once it is published. Everyone picked is told in Discord.'}
+          ? 'Members see this roster, and the raid’s post in Discord follows it. Players you add, move to another role or take off are told in Discord a couple of minutes after your last change.'
+          : 'Members see the roster, and who is on the bench, once it is published. Everyone picked is told in Discord, with their role and group.'}
       </p>
       <ErrorText error={error} />
     </div>

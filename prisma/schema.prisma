@@ -164,6 +164,12 @@ model Event {
   /// When officers showed the picked roster to members; null while it is
   /// still a draft only officers see.
   rosterPublishedAt DateTime?
+  /// What each picked player was last told in Discord about the published
+  /// roster (src/lib/rosterNotice.ts), as JSON; empty before the first time.
+  rosterTold  String   @default("")
+  /// When a published roster last changed without the players being told
+  /// yet; they are told once it has been left alone for a few minutes.
+  rosterChangedAt DateTime?
   /// For a weekly event, last week's occurrence, to copy its roster from.
   previousId  Int?
   /// The raid's post in Discord, once there is one; both empty before.

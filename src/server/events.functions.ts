@@ -15,6 +15,7 @@ import {
   raidSize,
   readRaidSetup,
 } from '#/lib/events'
+import { rosterPlaces } from '#/lib/rosterNotice'
 import { IN_GUILD } from './characters.server'
 import { config } from './config.server'
 import {
@@ -294,11 +295,15 @@ export const saveRoster = createServerFn({ method: 'POST' })
       throw new Error('Two characters of the same player are picked.')
 
     // Who came is kept for anyone still on the roster after the change.
+    const before = await prisma.rosterSlot.findMany({
+      where: { eventId: event.id },
+      include: { character: true },
+    })
     const came = new Map(
-      (await prisma.rosterSlot.findMany({ where: { eventId: event.id } })).map(
-        (slot) => [slot.characterId, slot.attended],
-      ),
+      before.map((slot) => [slot.characterId, slot.attended]),
     )
+    const wasPublished = event.rosterPublishedAt !== null
+    const staysPublished = wasPublished && data.published !== false
     await prisma.$transaction([
       prisma.rosterSlot.deleteMany({ where: { eventId: event.id } }),
       prisma.rosterSlot.createMany({
@@ -311,23 +316,33 @@ export const saveRoster = createServerFn({ method: 'POST' })
               : (came.get(slot.characterId) ?? null),
         })),
       }),
-      ...(data.published === null
-        ? []
-        : [
-            prisma.event.update({
-              where: { id: event.id },
-              data: {
+      prisma.event.update({
+        where: { id: event.id },
+        data: {
+          ...(data.published === null
+            ? {}
+            : {
                 rosterPublishedAt: data.published
                   ? (event.rosterPublishedAt ?? new Date())
                   : null,
-              },
-            }),
-          ]),
+              }),
+          // A change to a published roster: the players it touches are
+          // told once the board has been left alone for a few minutes
+          // (raidTick). A roster published before players were told one
+          // by one starts from how it stood.
+          ...(staysPublished
+            ? {
+                rosterChangedAt: new Date(),
+                ...(event.rosterTold === ''
+                  ? { rosterTold: JSON.stringify(rosterPlaces(before)) }
+                  : {}),
+              }
+            : { rosterChangedAt: null }),
+        },
+      }),
     ])
-    // Only the first publishing tells everyone picked; later changes just
-    // show in the post.
-    if (data.published === true && event.rosterPublishedAt === null)
-      void announceRoster(event.id)
+    // Publishing tells everyone picked, a line each.
+    if (data.published === true && !wasPublished) void announceRoster(event.id)
     else void syncRaidPost(event.id)
   })
 

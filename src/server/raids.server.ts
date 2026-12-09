@@ -9,6 +9,12 @@
  */
 import { prisma } from '#/db'
 import { GROUP_SIZE, ROLES, raidSize } from '#/lib/events'
+import {
+  changedNotice,
+  publishedNotice,
+  readPlaces,
+  rosterPlaces,
+} from '#/lib/rosterNotice'
 import { IN_GUILD } from './characters.server'
 import { config } from './config.server'
 import { asBot, botCall } from './discord.server'
@@ -114,6 +120,18 @@ async function leaveRoster(eventId: number, who: { id: string; name: string }) {
   })
   const [place] = places
   if (place.event.rosterPublishedAt === null) return
+  // They know they are off: it was their own doing.
+  if (place.event.rosterTold !== '')
+    await prisma.event.update({
+      where: { id: eventId },
+      data: {
+        rosterTold: JSON.stringify(
+          readPlaces(place.event.rosterTold).filter(
+            (p) => p.memberId !== who.id,
+          ),
+        ),
+      },
+    })
   const role = ROLES.find((r) => r.key === place.role)?.label.toLowerCase()
   const officers = config.discord.officerRoleIds
   void say(
@@ -395,17 +413,54 @@ async function say(
 const mentions = (ids: Array<string | null | undefined>) =>
   [...new Set(ids)].filter((id): id is string => /^\d+$/.test(id ?? ''))
 
-/** Tells everyone picked that the roster is out. */
+/**
+ * Tells everyone picked that the roster is out, a line each: their
+ * character, role and group, and when it starts in their own time zone.
+ */
 export async function announceRoster(id: number): Promise<void> {
   await syncRaidPost(id)
   const event = await loadRaid(id)
   if (!event) return
-  const users = mentions(event.slots.map((s) => s.character?.memberId))
-  await say(
+  const places = rosterPlaces(event.slots)
+  await prisma.event.update({
+    where: { id },
+    data: { rosterTold: JSON.stringify(places), rosterChangedAt: null },
+  })
+  for (const notice of publishedNotice(event, places))
+    await say(event, notice.content, { users: notice.users })
+}
+
+/**
+ * A published roster is saved with every change on the planner board, so
+ * players are told once it has been left alone this long. Changes that
+ * cancel out in the meantime (off and back on, a swap and a swap back) are
+ * never mentioned.
+ */
+export const ROSTER_QUIET_MINUTES = 2
+
+/**
+ * Tells the players whose place changed since they were last told: added,
+ * given another role or character, or taken off.
+ */
+export async function announceRosterChanges(id: number): Promise<void> {
+  const event = await loadRaid(id)
+  if (!event || event.rosterPublishedAt === null) return
+  // Claimed first, so a second look cannot send it twice.
+  const { count } = await prisma.event.updateMany({
+    where: { id, rosterChangedAt: event.rosterChangedAt },
+    data: {
+      rosterChangedAt: null,
+      rosterTold: JSON.stringify(rosterPlaces(event.slots)),
+    },
+  })
+  if (count === 0 || event.cancelled) return
+  const notices = changedNotice(
     event,
-    `The roster for **${event.title}** is out. You are in: ${users.map((u) => `<@${u}>`).join(' ') || 'nobody yet'}`,
-    { users },
+    readPlaces(event.rosterTold),
+    rosterPlaces(event.slots),
   )
+  for (const notice of notices)
+    await say(event, notice.content, { users: notice.users })
 }
 
 let lastTick = 0
@@ -456,6 +511,16 @@ export async function raidTick(now = new Date()): Promise<void> {
       )
     }
   }
+
+  const quiet = new Date(now.getTime() - ROSTER_QUIET_MINUTES * 60_000)
+  for (const event of listed)
+    if (
+      event.rosterPublishedAt &&
+      event.rosterChangedAt &&
+      event.rosterChangedAt <= quiet &&
+      event.startsAt > now
+    )
+      await announceRosterChanges(event.id)
 
   const over = await prisma.event.findMany({
     where: {

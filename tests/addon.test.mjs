@@ -22,6 +22,33 @@ const test = read('./addon.test.lua').replace(
     `${load('MankriksFluffers.lua')}\n${load('GuildProfessions.lua')}\n${load('Share.lua')}\n${load('Icons.lua')}\n${load('Raid.lua')}\n${load('Button.lua')}\n${load('Window.lua')}`,
 )
 
+// Every version says what changed: the release sends these notes to
+// CurseForge, and the website's Addon page shows them.
+const { changelog, notesFor } = await import('../scripts/addon-changelog.mjs')
+const version = /^## Version: *(.+)$/m
+  .exec(read('../addon/MankriksFluffers/MankriksFluffers.toc'))?.[1]
+  .trim()
+if (!notesFor(version)) {
+  console.error(
+    `Addon test failed: CHANGELOG.md has no notes for version ${version}, the one in the .toc.`,
+  )
+  process.exit(1)
+}
+if (changelog()[0].version !== version) {
+  console.error(
+    `Addon test failed: CHANGELOG.md starts with ${changelog()[0].version}, but the .toc says ${version}. The newest version goes first.`,
+  )
+  process.exit(1)
+}
+if (
+  changelog().some((entry) => !entry.version || !entry.date || !entry.notes)
+) {
+  console.error(
+    'Addon test failed: a CHANGELOG.md section is not "## x.y.z - yyyy-mm-dd" followed by notes.',
+  )
+  process.exit(1)
+}
+
 const state = lauxlib.luaL_newstate()
 lualib.luaL_openlibs(state)
 if (lauxlib.luaL_dostring(state, to_luastring(test)) !== 0) {

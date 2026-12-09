@@ -225,29 +225,54 @@ function Addon() {
           <Card title="Use it">
             <ol className="list-decimal space-y-2 pl-5 text-sm text-stone-300">
               <li>
-                Open each of your profession windows once on each character. A
-                “Save professions” button appears when there is something new:
-                press it. (It reloads your interface, which is how the game
-                saves.)
+                Open each of your profession windows once on each character, so
+                the addon can read your recipes.
               </li>
               <li>
-                On the{' '}
-                <Link to="/characters" className="text-sky-300 hover:underline">
-                  My characters
-                </Link>{' '}
-                page (your name, top right), under “Your professions”, choose
-                the file the game saved:{' '}
-                <code className={`${code} break-all`}>
-                  WTF/Account/&lt;your account&gt;/SavedVariables/{ADDON_FOLDER}
-                  .lua
-                </code>{' '}
-                in the <code>_forever_</code> folder.
+                That is all. The addon tells your guildmates’ copies what the
+                character you are playing can make, and the site gets it with an
+                officer’s next upload. Nothing is sent outside the guild.
               </li>
               <li>
-                Do the same whenever you learn recipes or level a profession.
-                The button tells you when.
+                Open the window again after you learn recipes or level a
+                profession.
               </li>
             </ol>
+            <p className="mt-3 text-sm text-stone-400">
+              It needs an officer with the addon online at the same time as you,
+              so it can take a day or so to show up.{' '}
+              <code className={code}>{ADDON_COMMAND} share off</code> stops your
+              copy telling the guild.
+            </p>
+            <details className="mt-3 text-sm text-stone-300">
+              <summary className="cursor-pointer text-sky-300 hover:underline">
+                Not showing up, or want it there now? Upload it yourself
+              </summary>
+              <ol className="mt-2 list-decimal space-y-2 pl-5">
+                <li>
+                  Press the “Save professions” button that appears after you
+                  open a profession window. (It reloads your interface, which is
+                  how the game saves.)
+                </li>
+                <li>
+                  On the{' '}
+                  <Link
+                    to="/characters"
+                    className="text-sky-300 hover:underline"
+                  >
+                    My characters
+                  </Link>{' '}
+                  page (your name, top right), under “Your professions”, choose
+                  the file the game saved:{' '}
+                  <code className={`${code} break-all`}>
+                    WTF/Account/&lt;your account&gt;/SavedVariables/
+                    {ADDON_FOLDER}
+                    .lua
+                  </code>{' '}
+                  in the <code>_forever_</code> folder.
+                </li>
+              </ol>
+            </details>
             {officer && (
               <p className="mt-3 text-sm text-stone-400">
                 Officers: open the guild roster and the bank tabs too, and
@@ -255,7 +280,8 @@ function Addon() {
                 <Link to="/sync" className="text-sky-300 hover:underline">
                   Sync
                 </Link>{' '}
-                page instead, which sends everything in one go. On raid night,{' '}
+                page, which sends everything in one go, including what your copy
+                heard from members. On raid night,{' '}
                 <code className={code}>{ADDON_COMMAND} raid</code> takes the
                 roster from the Events page.
               </p>

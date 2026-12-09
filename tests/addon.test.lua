@@ -34,9 +34,11 @@ function IsInGuild() return true end
 function GetGuildInfo() return "Test Guild", "Officer", 1 end
 function Ambiguate(n) return (n:gsub("%-.*$", "")) end
 function GetNumGuildMembers() return #members, 2 end
+-- The Forever client hands over the whole roster even while offline members are hidden.
+local rosterShowsAll = false
 function GetGuildRosterInfo(i)
   local m = members[i]; if not m then return nil end
-  if not showOffline and not m[9] then return nil end
+  if not showOffline and not m[9] and not rosterShowsAll then return nil end
   return (table.unpack or unpack)(m)
 end
 function GetGuildRosterLastOnline(i) if members[i][9] then return nil end return 0, 0, 2, 3 end
@@ -58,6 +60,9 @@ local tradeMembers = {
   [164] = { {"Cairne-Testrealm", false, 210} },
   [999] = { {"Rexxar", false, 5} },
 }
+-- While it lags, the list still shows only who is online, as the real game
+-- does for a moment after offline members are shown.
+local tradeLag = false
 local function tradeRows()
   local rows = {}
   for _, h in ipairs(tradeHeaders) do
@@ -65,7 +70,7 @@ local function tradeRows()
     rows[#rows + 1] = {h[1], h[3], 1, h[2], 0, 0, #all}
     if not h[3] then
       for _, m in ipairs(all) do
-        if showOffline or m[2] then
+        if (showOffline and not tradeLag) or m[2] then
           rows[#rows + 1] = {h[1], nil, nil, nil, nil, nil, nil, m[1], m[1], "Class", m[2], "Zone", m[3]}
         end
       end
@@ -160,9 +165,43 @@ assert(#gp.members == 3, "offline members included, Jewelcrafting left out, got 
 assert(gp.members[2].name == "Jaina" and gp.members[2].profession == "Alchemy" and gp.members[2].skill == 1)
 assert(gp.members[3].name == "Cairne" and gp.members[3].skill == 210, "realm suffix dropped")
 assert(GetNumGuildTradeSkill() == 3, "headers are collapsed again afterwards")
--- With offline members hidden the list is short of what its headers say: not saved.
+-- A list that is short of what its headers say is not saved.
 gp.at = 1
-assert(ADDON_TABLE.scanGuildProfessions() == nil and g.professions.at == 1, "a partial profession list is not saved")
+local saved, why = "unset", nil
+tradeLag = true
+ADDON_TABLE.scanGuildProfessions(function(n, problem) saved, why = n, problem end)
+tradeLag = false
+assert(saved == nil and g.professions.at == 1, "a partial profession list is not saved")
+assert(why == "Alchemy lists 2, 1 shown", "and says what was short, got " .. tostring(why))
+assert(GetNumGuildTradeSkill() == 3 and showOffline == false, "headers collapsed and offline hidden again after a failed read too")
+-- The Forever client gives the whole roster with offline members hidden, so the roster scan never
+-- shows them: the profession read has to, and has to put it back.
+rosterShowsAll = true
+local before = toggles
+now = now + 400; fire("GUILD_ROSTER_UPDATE")
+assert(g.professions.at == now and #g.professions.members == 3, "offline members' professions read without the roster scan's help")
+assert(showOffline == false and toggles == before + 2 and GetNumGuildTradeSkill() == 3, "shown for the read, then hidden again")
+rosterShowsAll = false
+-- The real game fills the list in a moment after offline members are shown: the read waits for it.
+local timers = {}
+C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
+local function runTimers() local due = timers; timers = {}; for _, fn in ipairs(due) do fn() end end
+tradeLag = true; g.professions.at = 1
+now = now + 400; fire("GUILD_ROSTER_UPDATE"); fire("GUILD_ROSTER_UPDATE")
+assert(g.professions.at == 1 and showOffline == true, "still waiting: nothing saved, offline members still shown")
+fire("GUILD_TRADESKILL_UPDATE"); assert(g.professions.at == 1, "an update that is still short changes nothing")
+tradeLag = false
+fire("GUILD_TRADESKILL_UPDATE")
+assert(g.professions.at == now and #g.professions.members == 3, "saved once the list is whole")
+assert(showOffline == false and GetNumGuildTradeSkill() == 3, "setting restored and headers collapsed once done")
+runTimers(); assert(#timers == 0, "the timer stops once the read has ended")
+-- A list that never fills in is given up on, and everything is put back.
+tradeLag = true; g.professions.at = 1
+now = now + 400; fire("GUILD_ROSTER_UPDATE"); fire("GUILD_ROSTER_UPDATE")
+runTimers(); assert(showOffline == true and #timers == 1, "looks again once a second")
+now = now + 11; runTimers()
+assert(g.professions.at == 1 and showOffline == false and #timers == 0 and GetNumGuildTradeSkill() == 3, "gives up after ten seconds")
+tradeLag = false; C_Timer = nil
 -- Recipes heard from OneForAll users in the guild.
 assert(prefixes.OFAPR, "asks the game for OneForAll's guild messages")
 local function enc(n) local d, s = "0123456789abcdefghijklmnopqrstuvwxyz", "" repeat s = d:sub(n % 36 + 1, n % 36 + 1) .. s; n = math.floor(n / 36) until n == 0 return s end

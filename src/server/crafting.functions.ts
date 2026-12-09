@@ -1,6 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
 
 import { prisma } from '#/db'
+import { IN_GUILD } from './characters.server'
 import {
   describeRecipe,
   iconOf,
@@ -17,6 +18,7 @@ export const getCrafters = createServerFn({ method: 'GET' }).handler(
   async () => {
     requireMember()
     const rows = await prisma.profession.findMany({
+      where: { character: IN_GUILD },
       orderBy: [
         { name: 'asc' },
         { skill: 'desc' },
@@ -75,6 +77,7 @@ export const getRecipeBook = createServerFn({ method: 'GET' })
     const [guild, known] = await Promise.all([
       prisma.guild.findUnique({ where: { id: 1 } }),
       prisma.knownRecipe.findMany({
+        where: { profession: { character: IN_GUILD } },
         select: {
           spellId: true,
           profession: { select: { character: { select: { memberId: true } } } },
@@ -155,7 +158,10 @@ export const getRecipe = createServerFn({ method: 'GET' })
     )
     const [known, unlisted, bank] = await Promise.all([
       prisma.knownRecipe.findMany({
-        where: { spellId: recipe.spellId },
+        where: {
+          spellId: recipe.spellId,
+          profession: { character: IN_GUILD },
+        },
         include: {
           profession: { include: { character: { include: { member: true } } } },
         },
@@ -165,6 +171,7 @@ export const getRecipe = createServerFn({ method: 'GET' })
       prisma.profession.findMany({
         where: {
           name: recipe.profession,
+          character: IN_GUILD,
           recipesAt: null,
           skill: { gte: Math.max(recipe.skill ?? 1, 1) },
         },

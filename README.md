@@ -45,7 +45,7 @@ Slash command replies are only visible to the person who asked. Change `EPHEMERA
 
 ## Claiming characters
 
-On the roster, a member clicks "This is mine" on each of their characters. The first becomes their main and the others show as "alt of" it; "Make main" changes which. `/who` in Discord says who plays a character.
+On the roster, a member clicks "This is mine" on each of their characters. The first becomes their main and the others show as "alt of" it; "Make main" changes which. `/who` in Discord says who plays a character. A character missing from a roster upload is not deleted at once: it is kept for 30 days, out of the roster, crafting lists and raid pickers, and shown only to its owner on "My characters". If it is back within that time its claim, professions and recipes are as they were; its places in raids still to come open up the moment it leaves.
 
 Nothing can prove who owns a character, so claims are taken on trust: each one is posted to the updates channel, the member can undo it with "Not mine", and officers see "Remove claim" on everyone's. A claim lasts as long as the character is in the guild.
 

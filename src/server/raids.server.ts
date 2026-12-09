@@ -9,6 +9,7 @@
  */
 import { prisma } from '#/db'
 import { GROUP_SIZE, ROLES, raidSize } from '#/lib/events'
+import { IN_GUILD } from './characters.server'
 import { config } from './config.server'
 import { asBot, botCall } from './discord.server'
 import { listedEvents, listedSince } from './events.server'
@@ -39,7 +40,7 @@ export async function answerEvent(
   const [event, characters] = await Promise.all([
     prisma.event.findUnique({ where: { id: answer.eventId } }),
     prisma.character.findMany({
-      where: { id: { in: offered.map((o) => o.characterId) } },
+      where: { id: { in: offered.map((o) => o.characterId) }, ...IN_GUILD },
     }),
   ])
   if (!event) throw new Refused('That event is gone.')

@@ -84,7 +84,7 @@ export async function claimCommand(
     const list = await charactersOf(player.id)
     return list.length === 0
       ? 'You have no characters claimed. Use `/claim` with a character’s name.'
-      : `**Your characters:** ${list.map((c) => `${c.name}${c.main ? ' (main)' : ''}`).join(', ')}\nManage them at ${config.publicUrl}/characters`
+      : `**Your characters:** ${list.map((c) => `${c.name}${c.main ? ' (main)' : ''}${c.leftAt ? ' (left the guild)' : ''}`).join(', ')}\nManage them at ${config.publicUrl}/characters`
   }
   if (command === 'characters') return mine()
 

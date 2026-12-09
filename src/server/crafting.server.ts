@@ -171,7 +171,7 @@ export async function storeCrafting(
         where: { name: uploaded.name },
         include: { professions: true },
       })
-      if (!character) {
+      if (!character || character.leftAt) {
         out.lines.push(`${uploaded.name}: not on the guild roster, skipped.`)
         continue
       }

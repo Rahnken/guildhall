@@ -1,0 +1,261 @@
+// How professions reach the site from an upload: the game's guild profession
+// list, recipe lists heard from other addons, and a character's own file,
+// and which of them wins. Runs against a scratch database.
+// Run with: npm run test:site
+import assert from 'node:assert/strict'
+import { execSync } from 'node:child_process'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { before, test } from 'node:test'
+
+import { snapshotsFromSavedVariables } from '../src/lib/snapshot'
+import type * as Db from '../src/db'
+import type * as Crafting from '../src/server/crafting.server'
+import type * as Ingest from '../src/server/ingest.server'
+
+process.env.DATABASE_URL = `file:${join(mkdtempSync(join(tmpdir(), 'guildhall-')), 'test.db')}`
+delete process.env.DISCORD_WEBHOOK_URL
+
+// Loaded after the database is made: they connect when first imported.
+let ingest: typeof Ingest.ingest
+let storeCrafting: typeof Crafting.storeCrafting
+let prisma: typeof Db.prisma
+
+// Two Alchemy recipes and a Tailoring one from src/data/recipes.json.
+const FORCE = 1245250
+const ARCANE = 1245246
+const LINEN_BAG = 3755
+
+const T0 = 1_765_000_000
+const guild = { name: 'Test Guild', realm: 'Testrealm', faction: 'Horde' }
+const member = (name: string) => ({
+  name,
+  rank: 'Member',
+  rankIndex: 3,
+  level: 30,
+  classToken: 'MAGE',
+  zone: '',
+  note: '',
+  online: false,
+  lastOnlineHours: 1,
+})
+const roster = (at: number, ...names: Array<string>) => ({
+  capturedAt: at,
+  capturedBy: 'Officer',
+  members: names.map(member),
+})
+
+const professionsOf = async (name: string) =>
+  Object.fromEntries(
+    (
+      await prisma.profession.findMany({
+        where: { character: { name } },
+        include: { recipes: true },
+      })
+    ).map((p) => [
+      p.name,
+      {
+        skill: p.skill,
+        source: p.recipesSource,
+        recipes: p.recipes.map((r) => r.spellId).sort((a, b) => a - b),
+      },
+    ]),
+  )
+
+before(async () => {
+  execSync('npx prisma migrate deploy', { stdio: 'ignore' })
+  ;({ ingest } = await import('../src/server/ingest.server'))
+  ;({ storeCrafting } = await import('../src/server/crafting.server'))
+  ;({ prisma } = await import('../src/db'))
+})
+
+test('the addon file is read into the guild list and the heard lists', () => {
+  const [snapshot] = snapshotsFromSavedVariables(`
+MankriksFluffersDB = {
+  ["guilds"] = {
+    ["Test Guild - Testrealm"] = {
+      ["name"] = "Test Guild", ["realm"] = "Testrealm",
+      ["professions"] = {
+        ["at"] = ${T0}, ["by"] = "Rahn Ken",
+        ["listed"] = { "Alchemy", "Jewelcrafting" },
+        ["members"] = {
+          { ["name"] = "Hamuul", ["profession"] = "Alchemy", ["skill"] = 60 },
+          { ["name"] = "Hamuul", ["profession"] = "Jewelcrafting", ["skill"] = 5 },
+        },
+      },
+      ["heard"] = {
+        ["Hamuul"] = {
+          ["Alchemy"] = { ["from"] = "oneforall", ["at"] = ${T0 + 5}, ["recipes"] = { ${ARCANE}, ${FORCE} } },
+          ["Cooking"] = { ["from"] = "someone else", ["at"] = ${T0 + 5}, ["recipes"] = { 1 } },
+        },
+      },
+    },
+  },
+}`)
+  assert.deepEqual(snapshot.professions, {
+    capturedAt: T0,
+    capturedBy: 'Rahn Ken',
+    listed: ['Alchemy'],
+    members: [{ name: 'Hamuul', profession: 'Alchemy', skill: 60 }],
+  })
+  assert.deepEqual(snapshot.heard, [
+    {
+      name: 'Hamuul',
+      profession: 'Alchemy',
+      heardAt: T0 + 5,
+      from: 'oneforall',
+      spellIds: [ARCANE, FORCE],
+    },
+  ])
+})
+
+test('the guild list gives everyone a profession and a level', async () => {
+  const result = await ingest(
+    {
+      guild,
+      roster: roster(T0, 'Hamuul', 'Jaina', 'Cairne'),
+      bank: {},
+      professions: {
+        capturedAt: T0,
+        capturedBy: 'Officer',
+        listed: ['Alchemy', 'Tailoring'],
+        members: [
+          { name: 'Hamuul', profession: 'Alchemy', skill: 60 },
+          { name: 'Jaina', profession: 'Tailoring', skill: 140 },
+          { name: 'Stranger', profession: 'Alchemy', skill: 300 },
+        ],
+      },
+    },
+    'test',
+  )
+  assert.equal(result.professionsUpdated, 2)
+  assert.deepEqual(await professionsOf('Hamuul'), {
+    Alchemy: { skill: 60, source: '', recipes: [] },
+  })
+  assert.equal(await prisma.profession.count(), 2, 'nobody outside the roster')
+})
+
+test('a heard list adds recipes, and only ones of that profession', async () => {
+  const heard = (at: number, spellIds: Array<number>, name = 'Hamuul') => ({
+    guild,
+    bank: {},
+    heard: [
+      { name, profession: 'Alchemy', heardAt: at, from: 'oneforall', spellIds },
+    ],
+  })
+  const result = await ingest(
+    heard(T0 + 10, [FORCE, ARCANE, LINEN_BAG]),
+    'test',
+  )
+  assert.equal(result.recipeListsHeard, 1)
+  assert.deepEqual(await professionsOf('Hamuul'), {
+    Alchemy: { skill: 60, source: 'oneforall', recipes: [ARCANE, FORCE] },
+  })
+
+  // The same list again, or an older one, changes nothing.
+  assert.equal(
+    (await ingest(heard(T0 + 10, [FORCE]), 'test')).recipeListsHeard,
+    0,
+  )
+  // Someone with no level on record yet gets the profession from the list.
+  await ingest(heard(T0 + 10, [FORCE], 'Cairne'), 'test')
+  assert.deepEqual(await professionsOf('Cairne'), {
+    Alchemy: { skill: 0, source: 'oneforall', recipes: [FORCE] },
+  })
+  // Nobody outside the guild.
+  await ingest(heard(T0 + 10, [FORCE], 'Stranger'), 'test')
+  assert.equal(await prisma.profession.count(), 3)
+})
+
+test('a newer guild list sets levels and drops what is gone', async () => {
+  const result = await ingest(
+    {
+      guild,
+      bank: {},
+      professions: {
+        capturedAt: T0 + 100,
+        capturedBy: 'Officer',
+        // Tailoring is not covered this time, so Jaina's stays.
+        listed: ['Alchemy'],
+        members: [{ name: 'Cairne', profession: 'Alchemy', skill: 75 }],
+      },
+    },
+    'test',
+  )
+  assert.equal(result.professionsUpdated, 2)
+  assert.deepEqual(await professionsOf('Hamuul'), {}, 'dropped Alchemy')
+  assert.deepEqual(await professionsOf('Cairne'), {
+    Alchemy: { skill: 75, source: 'oneforall', recipes: [FORCE] },
+  })
+  assert.deepEqual(Object.keys(await professionsOf('Jaina')), ['Tailoring'])
+
+  // An older list than the one held is ignored.
+  const older = await ingest(
+    {
+      guild,
+      bank: {},
+      professions: {
+        capturedAt: T0 + 50,
+        capturedBy: 'Officer',
+        listed: ['Alchemy', 'Tailoring'],
+        members: [],
+      },
+    },
+    'test',
+  )
+  assert.equal(older.professionsUpdated, 0)
+})
+
+test("a character's own file wins when it is newer, not when older", async () => {
+  const own = (at: number, skill: number) => ({
+    characters: [
+      {
+        name: 'Cairne',
+        realm: 'Testrealm',
+        professions: [
+          {
+            name: 'Alchemy',
+            skill,
+            max: 150,
+            scannedAt: at,
+            recipes: [{ name: 'Minor Arcane Elixir', id: `spell:${ARCANE}` }],
+          },
+        ],
+      },
+    ],
+  })
+  // Older than both the level (T0+100) and the heard list (T0+10): nothing.
+  await storeCrafting(own(T0 + 5, 20), null)
+  assert.deepEqual(await professionsOf('Cairne'), {
+    Alchemy: { skill: 75, source: 'oneforall', recipes: [FORCE] },
+  })
+  // Newer than the heard list but older than the level: recipes only.
+  await storeCrafting(own(T0 + 60, 70), null)
+  assert.deepEqual(await professionsOf('Cairne'), {
+    Alchemy: { skill: 75, source: 'own', recipes: [ARCANE] },
+  })
+  // Newer than everything: both.
+  await storeCrafting(own(T0 + 200, 90), null)
+  assert.deepEqual(await professionsOf('Cairne'), {
+    Alchemy: { skill: 90, source: 'own', recipes: [ARCANE] },
+  })
+  // A list heard before the file was read does not replace it.
+  await ingest(
+    {
+      guild,
+      bank: {},
+      heard: [
+        {
+          name: 'Cairne',
+          profession: 'Alchemy',
+          heardAt: T0 + 150,
+          from: 'oneforall',
+          spellIds: [FORCE],
+        },
+      ],
+    },
+    'test',
+  )
+  assert.deepEqual((await professionsOf('Cairne')).Alchemy.recipes, [ARCANE])
+})

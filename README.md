@@ -54,7 +54,17 @@ The Crafting page answers "who can make this?". It lists every recipe by profess
 
 **Where the recipes come from.** `src/data/recipes.json` is built by `npm run recipes:import` from the profession data that ships with the [OneForAll](https://www.curseforge.com/wow/addons/oneforall) addon (GPL-3.0-or-later, by Smoergi), which extracted it from the WoW Forever client database. OneForAll must be installed in the game folder to run the import. Rerun it after a game patch, once OneForAll has updated.
 
-**Where "who knows it" comes from.** The companion addon saves each character's professions when they log in, and the recipes of a profession when its window is opened. Any member can then upload their own `MankriksFluffers.lua` on the Crafting page; `npm run sync` sends it too. Rules:
+**Where "who knows it" comes from.** Three places, and only the third needs the member to do anything:
+
+- **The game's guild profession list.** The addon of whoever uploads the roster reads every guild character's professions and levels from the game, online or not. It has no recipes.
+- **OneForAll.** Guild members who use the [OneForAll](https://www.curseforge.com/wow/addons/oneforall) addon already send the recipes they know to the guild; the uploader's addon records what it hears while they are both online.
+- **A member's own file.** The companion addon saves each character's professions when they log in, and the recipes of a profession when its window is opened. Any member can then upload their own `MankriksFluffers.lua` on the Crafting page; `npm run sync` sends it too.
+
+A recipe shows two lists: who is known to have it, and who "may be able to": characters with the profession at the recipe's level or above whose recipes the site has not seen. A recipe that is bought or found is not learned by reaching the level, so the second list is who to ask.
+
+Each fact keeps its date and the newest wins. The level comes from the guild list or the member's file. The recipes come from the member's file or from OneForAll, and a list from OneForAll only replaces one that was read before it was heard. Within the professions the guild list covers, a character it does not name has dropped that profession. Neither the guild list nor OneForAll claims a character for anyone.
+
+Rules for a member's own file:
 
 - Only characters on the guild roster are stored.
 - A member's upload claims the characters in it that nobody has claimed, and skips characters someone else has claimed.
@@ -127,11 +137,13 @@ After any change to `prisma/schema.prisma`, run `npm run db:migrate -- --name <c
 
 The addon is called **Mankrik's Fluffers Guildhall** in game: the folder is `MankriksFluffers` and its commands are `/gh` and `/fluffers`. It was plain Guildhall until another addon turned out to have that name, which is why the folder and saved file are named after the guild; `/fluffers` is there in case that addon is installed too and takes `/gh`; a `Guildhall.lua` saved by the old version is still read by the scripts and upload pages.
 
-`addon/MankriksFluffers` records two things:
+`addon/MankriksFluffers` records these:
 
 - **Roster**: every member, online or not. It saves at most once every five minutes. If "show offline members" is off, it switches it on for a moment to read the full list and then puts it back.
 - **Guild bank**: each tab, as you click on it. The game only knows a tab's contents once you have opened it.
 - **Professions**: the levels of the character you are playing, at login, and the recipes of each profession window you open.
+- **The guild's professions**: every character's professions and levels, read with the roster from the game's own list.
+- **Recipes from OneForAll**: what guild members with that addon send to the guild while you are online. The addon only listens; it sends nothing itself.
 
 **Giving it to members.** The site serves the addon as `/MankriksFluffers.zip`, packed from `addon/MankriksFluffers` on every build (`scripts/zip-addon.mjs`), and the Crafting page links to it with install steps. Members unzip it into `Interface/AddOns` and restart the game. A new version reaches them when they download it again, so tell them when one matters. The `/addon` page has the download button and install steps for Windows and Mac; it is open to anyone with the link, so it can be posted in Discord, and `/addon` in Discord replies with that link. The addon writes its version into the saved file, and both upload pages say when a file came from an older version than the one the site serves. Bump `## Version` in the `.toc` whenever the addon changes, or nobody is told.
 
@@ -139,7 +151,7 @@ Officer notes are never recorded. `/gh status` shows what is saved and `/gh scan
 
 Install it with `npm run addon:install`, or copy the `addon/MankriksFluffers` folder into the game's `Interface/AddOns`. Set `WOW_FOREVER_DIR` in `.env.local` if the game is not in the default location.
 
-The roster and bank capture have been confirmed working in the Forever client. The profession capture has only been run against the fake client in `tests/addon.test.lua`.
+The roster and bank capture have been confirmed working in the Forever client. The game's guild profession list was read by hand in the Forever client (370 rows for the guild, offline members included), and OneForAll's messages were read from its source and its saved file; the addon's own code for both, and the profession capture, have only been run against the fake client in `tests/addon.test.lua`.
 
 ## Uploading
 
@@ -195,14 +207,14 @@ Fly takes daily snapshots of the volume. That is the only backup, so check the r
 `main` is what is live. Nothing is committed to it directly:
 
 1. Branch from `main` and commit there.
-2. Open a pull request. GitHub Actions checks formatting, lint, types, the addon test and the build.
+2. Open a pull request. GitHub Actions checks formatting, lint, types, the addon and site tests and the build.
 3. Merge once the checks pass. The same workflow then deploys `main` to Fly.io and confirms the site answers.
 
-Before pushing, the same checks run locally with `npm run check`, `npm run lint`, `npm run typecheck`, `npm run test:addon` and `npm run build`.
+Before pushing, the same checks run locally with `npm run check`, `npm run lint`, `npm run typecheck`, `npm run test:addon`, `npm run test:site` and `npm run build`.
 
 The deploy needs one repository secret, `FLY_API_TOKEN`: a deploy token for the app, made with `flyctl tokens create deploy`.
 
-`npm run test:addon` runs the addon in a Lua interpreter against a fake game client (`tests/addon.test.lua`). It covers the roster and bank logic, not whether the real client has the functions the addon calls.
+`npm run test:addon` runs the addon in a Lua interpreter against a fake game client (`tests/addon.test.lua`). It covers the roster and bank logic, not whether the real client has the functions the addon calls. `npm run test:site` runs `tests/*.test.ts` against a scratch database: how professions from the guild list, OneForAll and a member's file are stored, and which wins.
 
 ## Where things are
 
@@ -212,7 +224,7 @@ The deploy needs one repository secret, `FLY_API_TOKEN`: a deploy token for the 
 - `src/server/discord.server.ts`: sign-in, slash command signature check, channel posts.
 - `src/server/commands.server.ts` and `src/lib/commands.ts`: slash command answers and definitions.
 - `src/server/guild.functions.ts`: what the pages read and change, including character claims.
-- `src/lib/crafting.ts` and `src/server/crafting.server.ts`: the shape of a professions upload, matching it to the recipe list, and storing it.
+- `src/lib/crafting.ts` and `src/server/crafting.server.ts`: the shape of a professions upload, matching it to the recipe list, and storing it. `addon/MankriksFluffers/GuildProfessions.lua` reads the guild's profession list and listens to OneForAll; `src/server/ingest.server.ts` stores both.
 - `src/server/requests.functions.ts`: crafting requests and their channel posts.
 - `src/lib/events.ts`, `src/server/events.server.ts` and `src/server/events.functions.ts`: roles and replies, raid setups, the weekly repeat, and what the Events page reads and changes. `src/components/RaidRoster.tsx` is the roster builder and the published roster. `src/server/raids.server.ts` saves replies and keeps each raid's Discord post, announcements and reminder; `src/server/raidButtons.server.ts` answers the post's buttons. `addon/MankriksFluffers/Raid.lua` is the in-game side.
 - `src/server/session.server.ts`: the signed sign-in cookie. There is no session table.

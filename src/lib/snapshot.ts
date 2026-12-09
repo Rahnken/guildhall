@@ -4,6 +4,7 @@
  * turns that file into a Snapshot and sends it to the server, which checks it
  * again with parseSnapshot before storing anything.
  */
+import { PROFESSIONS } from './crafting'
 import { savedData } from './wow/addon'
 
 export type RosterMember = {
@@ -43,6 +44,34 @@ export type Snapshot = {
   }
   /** Who the addon saw in the group at each raid it had a roster for. */
   raids: Array<RaidAttendance>
+  /** The game's guild profession list; null when the addon has not read it. */
+  professions: GuildProfessions | null
+  /** Recipe lists heard on the guild's addon channel. */
+  heard: Array<HeardRecipes>
+}
+
+/**
+ * Every guild character's professions and levels, as the game lists them
+ * for any member. It is always the whole list: a character missing under a
+ * profession in `listed` does not have that profession.
+ */
+export type GuildProfessions = {
+  /** Unix seconds. */
+  capturedAt: number
+  capturedBy: string
+  /** The professions the list covered. */
+  listed: Array<string>
+  members: Array<{ name: string; profession: string; skill: number }>
+}
+
+/** One character's recipes for one profession, as another addon sent them. */
+export type HeardRecipes = {
+  name: string
+  profession: string
+  /** Unix seconds: when the uploader's addon heard the list. */
+  heardAt: number
+  from: 'oneforall'
+  spellIds: Array<number>
 }
 
 export type RaidAttendance = {
@@ -58,6 +87,9 @@ const MAX_TABS = 20
 const MAX_ITEMS = 200
 const MAX_RAIDS = 50
 const MAX_SEEN = 200
+const MAX_PROFESSION_ROWS = 8000
+const MAX_HEARD = 4000
+const MAX_RECIPES = 1500
 
 type Loose = Record<string, unknown>
 
@@ -138,8 +170,62 @@ export function parseSnapshot(input: unknown): Snapshot {
     })
   }
 
-  if (!roster && tabs.length === 0)
-    throw new Error('Snapshot has neither a roster nor any bank tabs')
+  let professions: Snapshot['professions'] = null
+  const rawProfessions = record(raw.professions)
+  const professionsAt = whole(rawProfessions.capturedAt)
+  if (professionsAt) {
+    const listed = [
+      ...new Set(list(rawProfessions.listed).map((n) => text(n, 30))),
+    ].filter((n) => PROFESSIONS.includes(n))
+    const seen = new Set<string>()
+    const members: GuildProfessions['members'] = []
+    for (const entry of list(rawProfessions.members).slice(
+      0,
+      MAX_PROFESSION_ROWS,
+    )) {
+      const m = record(entry)
+      const memberName = text(m.name, 60)
+      const profession = text(m.profession, 30)
+      const key = `${memberName}\t${profession}`
+      if (!memberName || !listed.includes(profession) || seen.has(key)) continue
+      seen.add(key)
+      members.push({ name: memberName, profession, skill: whole(m.skill) ?? 0 })
+    }
+    if (listed.length > 0)
+      professions = {
+        capturedAt: professionsAt,
+        capturedBy: text(rawProfessions.capturedBy, 60),
+        listed,
+        members,
+      }
+  }
+
+  const heard: Array<HeardRecipes> = []
+  for (const entry of list(raw.heard).slice(0, MAX_HEARD)) {
+    const h = record(entry)
+    const heardName = text(h.name, 60)
+    const profession = text(h.profession, 30)
+    const heardAt = whole(h.heardAt)
+    if (!heardName || !PROFESSIONS.includes(profession) || !heardAt) continue
+    if (h.from !== 'oneforall') continue
+    const spellIds = [
+      ...new Set(
+        list(h.spellIds)
+          .slice(0, MAX_RECIPES)
+          .flatMap((id) => whole(id) || []),
+      ),
+    ]
+    heard.push({
+      name: heardName,
+      profession,
+      heardAt,
+      from: 'oneforall',
+      spellIds,
+    })
+  }
+
+  if (!roster && tabs.length === 0 && !professions && heard.length === 0)
+    throw new Error('Snapshot has no roster, bank tabs or professions')
 
   const raids: Array<RaidAttendance> = []
   for (const entry of list(raw.raids).slice(0, MAX_RAIDS)) {
@@ -163,6 +249,8 @@ export function parseSnapshot(input: unknown): Snapshot {
       tabs,
     },
     raids,
+    professions,
+    heard,
   }
 }
 
@@ -203,6 +291,25 @@ export function snapshotsFromSavedVariables(source: string): Array<Snapshot> {
               }
             }),
           },
+          professions: {
+            capturedAt: record(g.professions).at,
+            capturedBy: record(g.professions).by,
+            listed: list(record(g.professions).listed),
+            members: list(record(g.professions).members),
+          },
+          // Saved as heard["Name"]["Alchemy"] = { from, at, recipes = { ids } }.
+          heard: Object.entries(record(g.heard)).flatMap(([name, byName]) =>
+            Object.entries(record(byName)).map(([profession, rawHeard]) => {
+              const h = record(rawHeard)
+              return {
+                name,
+                profession,
+                heardAt: h.at,
+                from: h.from,
+                spellIds: list(h.recipes),
+              }
+            }),
+          ),
           // seen is a set in Lua: { ["Rahn Ken"] = true }.
           raids: list(g.raids).map((raw) => {
             const r = record(raw)
@@ -223,7 +330,12 @@ export function snapshotsFromSavedVariables(source: string): Array<Snapshot> {
 
 /** When a snapshot's newest piece of data was captured, in Unix seconds. */
 export const latest = (s: Snapshot): number =>
-  Math.max(s.roster?.capturedAt ?? 0, ...s.bank.tabs.map((t) => t.scannedAt))
+  Math.max(
+    s.roster?.capturedAt ?? 0,
+    s.professions?.capturedAt ?? 0,
+    ...s.bank.tabs.map((t) => t.scannedAt),
+    ...s.heard.map((h) => h.heardAt),
+  )
 
 export const describe = (s: Snapshot): string =>
   `${s.guild.name}${s.guild.realm ? ` (${s.guild.realm})` : ''}: ` +
@@ -231,4 +343,10 @@ export const describe = (s: Snapshot): string =>
   `, ${s.bank.tabs.length} bank tab${s.bank.tabs.length === 1 ? '' : 's'}` +
   (s.raids.length > 0
     ? `, attendance for ${s.raids.length} raid${s.raids.length === 1 ? '' : 's'}`
+    : '') +
+  (s.professions
+    ? `, ${s.professions.members.length} guild profession entries`
+    : '') +
+  (s.heard.length > 0
+    ? `, recipes heard from ${new Set(s.heard.map((h) => h.name)).size} character${new Set(s.heard.map((h) => h.name)).size === 1 ? '' : 's'}`
     : '')

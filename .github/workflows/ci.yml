@@ -33,6 +33,8 @@ jobs:
         run: npm run typecheck
       - name: Addon
         run: npm run test:addon
+      - name: Site
+        run: npm run test:site
       - name: Build
         run: npm run build
 

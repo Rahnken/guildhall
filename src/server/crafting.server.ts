@@ -197,7 +197,13 @@ export async function storeCrafting(
         const known = character.professions.find(
           (p) => p.name === profession.name,
         )
-        if (known && known.scannedAt > scannedAt) continue
+        // The level and the recipe list each have their own date: the
+        // guild's profession list may have given a newer level since, and
+        // a newer recipe list may have been heard from another addon.
+        const levelIsNewer = !known || known.scannedAt <= scannedAt
+        const recipesAreNewer =
+          !known?.recipesAt || known.recipesAt <= scannedAt
+        if (!levelIsNewer && !recipesAreNewer) continue
         const spellIds = new Set<number>()
         for (const entry of profession.recipes) {
           const all = match(profession.name, entry)
@@ -225,11 +231,15 @@ export async function storeCrafting(
             name: profession.name,
             ...facts,
           },
-          update: facts,
+          update: levelIsNewer ? facts : {},
         })
         // The profession window may not have been opened since the last
         // upload; an empty list then means "no news", not "knows nothing".
-        if (spellIds.size > 0) {
+        if (spellIds.size > 0 && recipesAreNewer) {
+          await tx.profession.update({
+            where: { id: saved.id },
+            data: { recipesSource: 'own', recipesAt: scannedAt },
+          })
           await tx.knownRecipe.deleteMany({ where: { professionId: saved.id } })
           await tx.knownRecipe.createMany({
             data: [...spellIds].map((spellId) => ({
@@ -243,11 +253,17 @@ export async function storeCrafting(
             (spellIds.size > 0 ? ` (${spellIds.size} recipes)` : ''),
         )
       }
-      // Professions the character no longer has.
+      // Professions the character no longer has. One with a newer date
+      // than this file (from the guild's profession list) was picked up
+      // since the file was saved, so it stays.
+      const fileAt = new Date(
+        Math.max(...uploaded.professions.map((p) => p.scannedAt)) * 1000,
+      )
       await tx.profession.deleteMany({
         where: {
           characterId: character.id,
           name: { notIn: uploaded.professions.map((p) => p.name) },
+          scannedAt: { lt: fileAt },
         },
       })
       out.updated++

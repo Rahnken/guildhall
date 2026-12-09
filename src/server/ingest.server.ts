@@ -1,6 +1,7 @@
 /** Stores an uploaded snapshot and announces what changed. */
 import { prisma } from '#/db'
 import { parseSnapshot } from '#/lib/snapshot'
+import { recipeBySpell } from './crafting.server'
 import { postToChannel } from './discord.server'
 
 export type IngestResult = {
@@ -12,6 +13,10 @@ export type IngestResult = {
   bankTabsUpdated: number
   /** Raids whose attendance this upload set or brought up to date. */
   raidsRecorded: number
+  /** Professions added, removed or given a newer level by the guild list. */
+  professionsUpdated: number
+  /** Recipe lists heard from other addons that were newer than what was held. */
+  recipeListsHeard: number
 }
 
 /** A refusal the uploader should see as-is (wrong guild, bad timestamps). */
@@ -62,6 +67,8 @@ export async function ingest(
       milestones: [],
       bankTabsUpdated: 0,
       raidsRecorded: 0,
+      professionsUpdated: 0,
+      recipeListsHeard: 0,
     }
 
     const roster = snapshot.roster
@@ -141,6 +148,115 @@ export async function ingest(
       out.raidsRecorded++
     }
 
+    // The game's guild profession list: who has what, and at what level.
+    // It is the whole guild at once, so within the professions it covers a
+    // character it does not name has dropped that profession. A fact with a
+    // newer date (a character's own upload since) is left alone.
+    const scan = snapshot.professions
+    const scanAt = scan && new Date(scan.capturedAt * 1000)
+    const scanIsNewer =
+      scanAt !== null && (!guild?.professionsAt || scanAt > guild.professionsAt)
+    const characterIds = new Map(
+      (await tx.character.findMany({ select: { id: true, name: true } })).map(
+        (c) => [c.name, c.id],
+      ),
+    )
+    if (scan && scanAt && scanIsNewer) {
+      const held = await tx.profession.findMany()
+      const heldBy = new Map(
+        held.map((p) => [`${p.characterId}\t${p.name}`, p]),
+      )
+      const named = new Set<string>()
+      for (const member of scan.members) {
+        const characterId = characterIds.get(member.name)
+        if (characterId === undefined) continue
+        const key = `${characterId}\t${member.profession}`
+        named.add(key)
+        const known = heldBy.get(key)
+        if (!known) {
+          await tx.profession.create({
+            data: {
+              characterId,
+              name: member.profession,
+              skill: member.skill,
+              maxSkill: 0,
+              scannedAt: scanAt,
+            },
+          })
+          out.professionsUpdated++
+        } else if (
+          // A level of 0 is a placeholder from a heard recipe list.
+          (known.scannedAt < scanAt || known.skill === 0) &&
+          known.skill !== member.skill
+        ) {
+          await tx.profession.update({
+            where: { id: known.id },
+            data: {
+              skill: member.skill,
+              // The list gives no maximum; keep the one held while it fits.
+              maxSkill: known.maxSkill >= member.skill ? known.maxSkill : 0,
+              scannedAt: scanAt,
+            },
+          })
+          out.professionsUpdated++
+        }
+      }
+      const dropped = held.filter(
+        (p) =>
+          scan.listed.includes(p.name) &&
+          !named.has(`${p.characterId}\t${p.name}`) &&
+          p.scannedAt < scanAt,
+      )
+      if (dropped.length > 0) {
+        await tx.profession.deleteMany({
+          where: { id: { in: dropped.map((p) => p.id) } },
+        })
+        out.professionsUpdated += dropped.length
+      }
+    }
+
+    // Recipe lists other addons sent to the guild. A list replaces the one
+    // held only when it was heard after that one was read, and it never
+    // adds or removes a profession's level, nor claims a character.
+    for (const list of snapshot.heard) {
+      const characterId = characterIds.get(list.name)
+      if (characterId === undefined) continue
+      const heardAt = new Date(list.heardAt * 1000)
+      const spellIds = list.spellIds.filter(
+        (id) => recipeBySpell.get(id)?.profession === list.profession,
+      )
+      // Ids the site's recipe list does not have: nothing to show for them.
+      if (list.spellIds.length > 0 && spellIds.length === 0) continue
+      const known = await tx.profession.findUnique({
+        where: {
+          characterId_name: { characterId, name: list.profession },
+        },
+      })
+      if (known?.recipesAt && known.recipesAt >= heardAt) continue
+      const sources = { recipesSource: list.from, recipesAt: heardAt }
+      const saved = known
+        ? await tx.profession.update({ where: { id: known.id }, data: sources })
+        : await tx.profession.create({
+            data: {
+              characterId,
+              name: list.profession,
+              skill: 0,
+              maxSkill: 0,
+              scannedAt: heardAt,
+              ...sources,
+            },
+          })
+      await tx.knownRecipe.deleteMany({ where: { professionId: saved.id } })
+      if (spellIds.length > 0)
+        await tx.knownRecipe.createMany({
+          data: spellIds.map((spellId) => ({
+            professionId: saved.id,
+            spellId,
+          })),
+        })
+      out.recipeListsHeard++
+    }
+
     const facts = {
       name: snapshot.guild.name,
       // A blank realm must not wipe the one already known.
@@ -151,6 +267,9 @@ export async function ingest(
         : {}),
       ...(out.bankTabsUpdated > 0 && snapshot.bank.money !== null
         ? { bankCopper: BigInt(snapshot.bank.money) }
+        : {}),
+      ...(scan && scanAt && scanIsNewer
+        ? { professionsAt: scanAt, professionsBy: scan.capturedBy }
         : {}),
     }
     await tx.guild.upsert({
@@ -164,7 +283,9 @@ export async function ingest(
     if (
       out.roster === 'updated' ||
       out.bankTabsUpdated > 0 ||
-      out.raidsRecorded > 0
+      out.raidsRecorded > 0 ||
+      out.professionsUpdated > 0 ||
+      out.recipeListsHeard > 0
     )
       await tx.syncLog.create({
         data: { uploadedBy, summary: summarize(out) },
@@ -190,6 +311,14 @@ export function summarize(r: IngestResult): string {
   if (r.raidsRecorded)
     parts.push(
       `attendance recorded for ${r.raidsRecorded} raid${r.raidsRecorded === 1 ? '' : 's'}`,
+    )
+  if (r.professionsUpdated)
+    parts.push(
+      `${r.professionsUpdated} profession${r.professionsUpdated === 1 ? '' : 's'} updated from the guild list`,
+    )
+  if (r.recipeListsHeard)
+    parts.push(
+      `${r.recipeListsHeard} recipe list${r.recipeListsHeard === 1 ? '' : 's'} heard from other addons`,
     )
   return parts.join(', ') || 'nothing new'
 }

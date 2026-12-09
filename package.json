@@ -29,7 +29,8 @@
     "format": "prettier --write . && eslint --fix",
     "check": "prettier --check .",
     "typecheck": "tsc --noEmit",
-    "test:addon": "node tests/addon.test.mjs"
+    "test:addon": "node tests/addon.test.mjs",
+    "test:site": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@prisma/adapter-better-sqlite3": "^7.4.2",

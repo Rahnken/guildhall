@@ -441,7 +441,9 @@ function RecipeDetail(props: {
       </h3>
       {detail.crafters.length === 0 ? (
         <p className="text-sm text-stone-500">
-          Nobody in the guild has this saved yet.
+          {detail.mayKnow.length === 0
+            ? 'Nobody in the guild has this saved yet.'
+            : 'Nobody is known to have it yet.'}
         </p>
       ) : (
         <ul className="space-y-1 text-sm">
@@ -459,6 +461,36 @@ function RecipeDetail(props: {
             </li>
           ))}
         </ul>
+      )}
+
+      {detail.mayKnow.length > 0 && (
+        <>
+          <h3
+            className="mb-1 mt-4 text-xs font-semibold uppercase tracking-wide text-stone-400"
+            title="They have the profession at a high enough level, but the site has not seen their recipes. Worth asking."
+          >
+            May be able to · {detail.mayKnow.length}
+          </h3>
+          <p className="mb-1 text-xs text-stone-500">
+            High enough in {detail.profession}; their recipes are not on the
+            site yet.
+          </p>
+          <ul className="space-y-1 text-sm">
+            {detail.mayKnow.map((c) => (
+              <li key={c.character} className="flex justify-between gap-3">
+                <span>
+                  <Crafter {...c} />
+                  {c.mine && (
+                    <span className="ml-1.5 text-xs text-emerald-400">you</span>
+                  )}
+                </span>
+                <span className="text-xs text-stone-500">
+                  {detail.profession} {c.skill}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </div>
   )
@@ -824,7 +856,8 @@ function Mine({ mine }: { mine: Awaited<ReturnType<typeof getMyRecipes>> }) {
                 <td className="px-2 py-1.5 text-stone-200">{p.character}</td>
                 <td className="px-2 py-1.5 text-stone-300">{p.profession}</td>
                 <td className="px-2 py-1.5 text-stone-300">
-                  {p.skill} / {p.maxSkill}
+                  {p.skill}
+                  {p.maxSkill > 0 && ` / ${p.maxSkill}`}
                 </td>
                 <td className="px-2 py-1.5 text-stone-400">
                   {p.recipes.length > 0 ? (

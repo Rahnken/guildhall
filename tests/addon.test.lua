@@ -457,4 +457,34 @@ slash("share on"); run(); assert(MankriksFluffersDB.share == nil and sentLike("^
 chat = {}; slash("status"); print = realPrint
 local said = table.concat(chat, " | "); assert(said:find("a guildmate has version 10.0.1 of this addon; yours is 9.9.9", 1, true) and said:find("with this addon", 1, true) and said:find("seen arriving there", 1, true), "status mentions a newer version: " .. said)
 C_Timer = nil
+-- What happened this session is kept for the window, newest last.
+local did = {}; for _, line in ipairs(S.activity) do did[#did + 1] = line.text end; did = table.concat(did, " | ")
+for _, expected in ipairs({ "Roster saved: ", "Guild professions saved: 3 entries in 2 professions.", "Waiting up to 10 seconds", "Trying again in 30 seconds", "OneForAll: heard Hamuul's Alchemy, 3 recipes.", "Sharing: telling the guild about Alchemy, Cooking.", "Sharing: asking Hamuul for the Alchemy list (3 recipes).", "Sharing: saved Hamuul's Alchemy 300, 3 recipes.", "the game is throttling", "in combat, holding", "Cairne is online with the addon (version 10.0.1)" }) do
+  assert(did:find(expected, 1, true), "activity mentions: " .. expected)
+end
+assert(#S.activity <= 200 and type(S.statusText()[1]) == "string", "a bounded log, and the status as lines")
+-- The window, on a stand-in client that takes any call: it builds, fills in and stays current.
+local function widget()
+  local w = { shown = false, texts = {}, scripts = {} }
+  return setmetatable(w, { __index = function(_, method)
+    if method == "SetScript" then return function(self, name, fn) self.scripts[name] = fn end end
+    if method == "SetText" then return function(self, t) self.said = t end end
+    if method == "Show" then return function(self) self.shown = true end end
+    if method == "IsShown" then return function(self) return self.shown end end
+    if method == "GetStringHeight" then return function() return 100 end end
+    if method == "CreateFontString" then return function() return widget() end end
+    return function() end
+  end })
+end
+local made = {}; local realCreate = CreateFrame
+CreateFrame = function(kind, name) local w = widget(); made[#made + 1] = { kind, name, w }; return w end
+UISpecialFrames = {}
+assert(S.showWindow() == true, "the window opens")
+local win = made[1][3]
+assert(made[1][2] == "MankriksFluffersWindow" and UISpecialFrames[1] == "MankriksFluffersWindow", "named, so Escape closes it")
+assert(win.status.said:find("roster saved", 1, true) and win.activity.said:find("Sharing:", 1, true), "shows what is saved and what has happened")
+S.log("Something new."); assert(win.activity.said:find("Something new.", 1, true), "a new line of activity shows at once")
+win.scripts.OnUpdate(win, 1.5); assert(win.status.said:find("roster saved", 1, true), "kept current while open")
+local before = #made; slash("status"); assert(#made == before, "/gh status reuses the window")
+CreateFrame = realCreate
 io.write("addon logic OK\n")

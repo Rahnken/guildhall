@@ -28,6 +28,7 @@
 
 local _, shared = ...
 local say = shared.say
+local log = shared.log
 
 -- The number is the format: a copy that speaks another format uses another
 -- prefix, and the two never see each other's messages.
@@ -108,10 +109,22 @@ local function pump()
     if not on() then
         queue = {}
         return
-    elseif not fighting then
+    elseif fighting then
+        if not item.held then
+            item.held = true
+            log("Sharing: in combat, holding " .. #queue .. " message(s).")
+        end
+    else
         item.tries = item.tries + 1
         local went = transmit(item.text)
-        if went then sentCount = sentCount + 1 end
+        if went then
+            sentCount = sentCount + 1
+        elseif item.tries > RETRIES then
+            log("Sharing: the game refused a message " .. item.tries ..
+                    " times; dropped it.")
+        elseif item.tries == 1 then
+            log("Sharing: the game is throttling; trying again.")
+        end
         if went or item.tries > RETRIES then table.remove(queue, 1) end
     end
     if queue[1] then
@@ -169,6 +182,9 @@ local lastSummaries = 0
 local function sendSummaries()
     local names, professions = mine()
     lastSummaries = time()
+    log("Sharing: telling the guild about " ..
+            (#names > 0 and table.concat(names, ", ") or "no professions") ..
+            ".")
     for _, name in ipairs(names) do summary(name, professions[name]) end
     -- Even with none: a listener then forgets the ones it held.
     send("P", table.concat(names, ","))
@@ -194,6 +210,8 @@ local function sendList(name)
         line = line and (line .. "," .. token) or token
     end
     if line then packets[#packets + 1] = line end
+    log("Sharing: sending the " .. name .. " list, " .. #list ..
+            " recipes in " .. #packets .. " message(s).")
     send("B", name, #packets, tid, profession.skill or 0, profession.max or 0,
          profession.scannedAt or time())
     for i, ids in ipairs(packets) do send("D", name, i, tid, ids) end
@@ -240,6 +258,9 @@ local function save(guild, who, name, set, skill, max, at)
         items = items,
         sum = checksum(all)
     }
+    log("Sharing: saved " .. who .. "'s " .. name ..
+            (skill > 0 and (" " .. skill) or "") .. ", " .. #all ..
+            " recipes.")
 end
 
 local function readIds(text, set)
@@ -276,6 +297,8 @@ local function heardMessage(message, sender)
     local kind = f[1]
 
     if kind == "H" then
+        log("Sharing: " .. who .. " is online with the addon (version " ..
+                tostring(f[2]) .. ").")
         if versionNumber(f[2]) > versionNumber(newest) then newest = f[2] end
         -- Tell the newcomer what this character has, unless that was just
         -- said. The wait keeps a guild full of copies from all answering in
@@ -291,6 +314,8 @@ local function heardMessage(message, sender)
     elseif kind == "W" then
         local name = f[3]
         if f[2] == me() then
+            log("Sharing: " .. who .. " asked for the " .. tostring(name) ..
+                    " list.")
             if on() and name then sendList(name) end
         elseif f[2] and name then
             wanted[f[2] .. "\t" .. name] = time()
@@ -321,6 +346,8 @@ local function heardMessage(message, sender)
             -- The same list as before: only the level can be new.
             known.skill, known.max = skill, max
             known.at, known.heard = math.min(at, time()), time()
+            log("Sharing: " .. who .. "'s " .. name .. " " .. skill ..
+                    " is the list already held.")
         elseif count == 0 then
             save(guild, who, name, {}, skill, max, at)
         elseif on() then
@@ -332,6 +359,8 @@ local function heardMessage(message, sender)
                     return
                 end
                 wanted[key] = time()
+                log("Sharing: asking " .. who .. " for the " .. name ..
+                        " list (" .. count .. " recipes).")
                 send("W", who, name)
             end)
         end
@@ -357,6 +386,8 @@ local function heardMessage(message, sender)
         end
         if time() - transfer.last > IDLE_SECONDS then
             transfers[key] = nil
+            log("Sharing: " .. who .. "'s " .. name ..
+                    " list stalled; kept what was held.")
             return
         end
         transfer.have[index], transfer.last = true, time()
@@ -388,8 +419,12 @@ function shared.listen()
     greeted = true
     -- Not at once: the guild is not known yet, and a whole raid logging in
     -- together should not all speak in the same second.
+    log("Sharing: saying hello to the guild in 10 to 20 seconds.")
     after(between(10, 20), function()
-        if not on() then return end
+        if not on() then
+            log("Sharing: not started (off, or no guild yet).")
+            return
+        end
         local metadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or
                              GetAddOnMetadata
         local ok, version = pcall(metadata, "MankriksFluffers", "Version")
@@ -426,7 +461,8 @@ function shared.shareStatus()
                 "on (/gh share off stops it)." or "off (/gh share on)."))
     say("this session: " .. sentCount .. " message(s) sent to the guild's " ..
             "addon channel, " .. echoed .. " seen arriving there, " ..
-            heardCount .. " heard from guildmates' copies.")
+            heardCount .. " heard from guildmates' copies" ..
+            (#queue > 0 and (", " .. #queue .. " waiting to go") or "") .. ".")
     if versionNumber(newest) > versionNumber(MankriksFluffersDB.addonVersion) then
         say("a guildmate has version " .. newest ..
                 " of this addon; yours is " ..

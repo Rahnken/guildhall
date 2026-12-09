@@ -16,3 +16,4 @@ RecipeIds.lua
 Icons.lua
 Raid.lua
 Button.lua
+Window.lua

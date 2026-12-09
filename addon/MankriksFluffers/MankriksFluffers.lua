@@ -146,6 +146,17 @@ local function changed(name, what)
     if shared.shareChanged then shared.shareChanged() end
 end
 
+-- What the addon has been doing this session, newest last, for the window
+-- (Window.lua). Kept in memory only.
+shared.activity = {}
+function shared.log(text)
+    local lines = shared.activity
+    lines[#lines + 1] = {at = time(), text = text}
+    if #lines > 200 then table.remove(lines, 1) end
+    if shared.activityChanged then shared.activityChanged() end
+end
+local log = shared.log
+
 -- What Raid.lua needs from here.
 shared.say, shared.shortName, shared.unitName = say, shortName, unitName
 shared.guildRecord = guildRecord
@@ -221,6 +232,8 @@ local function scanRoster(force)
         -- Offline members are hidden. Show them for a moment and read again
         -- when the game sends the full list.
         if not forcedOffline and SetGuildRosterShowOffline then
+            log("Roster: " .. #members .. " of " .. total ..
+                    " members showing; showing offline members to read all.")
             forcedOffline = true
             previousOffline = GetGuildRosterShowOffline and
                                   GetGuildRosterShowOffline() or false
@@ -235,6 +248,7 @@ local function scanRoster(force)
     guild.rosterAt = time()
     guild.rosterBy = playerName()
     lastScan = time()
+    log("Roster saved: " .. total .. " members.")
     if shared.pruneHeard then shared.pruneHeard() end
     -- Everyone's professions next. That read wants offline members showing
     -- too, so the setting is put back only once it has ended.
@@ -626,72 +640,23 @@ local function tabardColors()
     return tabard
 end
 
--- The window /gh status shows its lines in, so they are not lost in a busy
--- chat tab. Made when first needed.
-local statusWindow
-local function buildStatusWindow()
-    local f = CreateFrame("Frame", "MankriksFluffersStatus", UIParent,
-                          BackdropTemplateMixin and "BackdropTemplate" or nil)
-    f:SetSize(540, 200)
-    f:SetPoint("CENTER", 0, 80)
-    f:SetFrameStrata("DIALOG")
-    if f.SetBackdrop then
-        f:SetBackdrop({
-            bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-            edgeSize = 16,
-            insets = {left = 4, right = 4, top = 4, bottom = 4}
-        })
-    end
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    title:SetPoint("TOPLEFT", 14, -12)
-    title:SetText("Mankrik's Fluffers Guildhall")
-    f.text = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.text:SetPoint("TOPLEFT", 14, -34)
-    f.text:SetWidth(512)
-    f.text:SetJustifyH("LEFT")
-    f.text:SetJustifyV("TOP")
-    if f.text.SetSpacing then f.text:SetSpacing(4) end
-    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-    close:SetPoint("TOPRIGHT", -2, -2)
-    -- Escape closes it, as it does the game's own windows.
-    if type(UISpecialFrames) == "table" then
-        table.insert(UISpecialFrames, "MankriksFluffersStatus")
-    end
-    return f
-end
-
--- Shows the lines in the window; false when this client cannot make one.
-local function showStatus(lines)
-    if not statusWindow then
-        local ok, made = pcall(buildStatusWindow)
-        if not ok or not made or not made.text then return false end
-        statusWindow = made
-    end
-    statusWindow.text:SetText(table.concat(lines, "\n\n"))
-    statusWindow:SetHeight((statusWindow.text:GetStringHeight() or 140) + 52)
-    statusWindow:Show()
-    return true
-end
-
 local statusLines
 
--- /gh status: in a window, or in chat with "/gh status chat" (and on a
--- client that cannot make the window).
-local function status(inChat)
+-- What /gh status says, as lines. Window.lua shows them; without it, or
+-- with "/gh status chat", they go to chat.
+local function statusText()
     gathered = {}
     local ok, problem = pcall(statusLines)
     local lines = gathered
     gathered = nil
-    if not ok then say("status failed: " .. tostring(problem)) end
-    if inChat or not showStatus(lines) then
-        for _, line in ipairs(lines) do say(line) end
-    end
+    if not ok then lines[#lines + 1] = "status failed: " .. tostring(problem) end
+    return lines
+end
+shared.statusText = statusText
+
+local function status(inChat)
+    if not inChat and shared.showWindow and shared.showWindow() then return end
+    for _, line in ipairs(statusText()) do say(line) end
 end
 
 statusLines = function()

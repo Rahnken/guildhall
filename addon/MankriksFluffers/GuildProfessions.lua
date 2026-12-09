@@ -19,6 +19,7 @@
 
 local _, shared = ...
 local say = shared.say
+local log = shared.log
 
 ---------------------------------------------------------------------------
 -- The game's guild profession list
@@ -125,6 +126,8 @@ local function attempt(guild)
         return nil
     end
     problem = nil
+    log("Guild professions saved: " .. #members .. " entries in " ..
+            #listed .. " professions.")
     guild.professions = {
         at = time(),
         by = shared.unitName("player"),
@@ -150,9 +153,16 @@ local function finish(saved)
         laterLeft = 2
     elseif was and laterLeft > 0 then
         laterLeft = laterLeft - 1
+        log("Guild professions: gave up after " .. WAIT_SECONDS ..
+                " seconds (" .. tostring(problem) .. "). Trying again in " ..
+                LATER_SECONDS .. " seconds.")
         C_Timer.After(LATER_SECONDS, function()
             if not waiting then shared.scanGuildProfessions() end
         end)
+    elseif was then
+        log("Guild professions: gave up (" .. tostring(problem) ..
+                "). The next roster scan tries again.")
+        laterLeft = 2
     end
 end
 
@@ -194,6 +204,8 @@ function shared.scanGuildProfessions(done)
         putBack(opened, hidOffline)
         return done(saved, problem)
     end
+    log("Guild professions: the game's list is short (" .. tostring(problem) ..
+            "). Waiting up to " .. WAIT_SECONDS .. " seconds for the rest.")
     waiting = {
         done = done,
         deadline = time() + WAIT_SECONDS,
@@ -257,6 +269,8 @@ local function save(guild, who, profession, set)
         at = time(),
         recipes = sorted(set)
     }
+    log("OneForAll: heard " .. who .. "'s " .. profession .. ", " ..
+            #guild.heard[who][profession].recipes .. " recipes.")
 end
 
 -- One OneForAll guild message. The forms, fields split by tabs:
@@ -380,6 +394,7 @@ function shared.guildProfessionStatus(ago)
             theirs = theirs + 1
         end
     end
+    if waiting then say("guild professions: reading the game's list now…") end
     say("guild professions " ..
             (scan and ("saved " .. ago(scan.at) .. " (" .. #scan.members ..
                 " entries)") or "not saved yet") ..

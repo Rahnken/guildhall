@@ -1,13 +1,22 @@
 import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 
-import { Button, Card, ErrorText, Input, useAction } from '../components/ui'
+import {
+  Button,
+  Card,
+  ErrorText,
+  Input,
+  Select,
+  useAction,
+} from '../components/ui'
 import { themeCss } from '../lib/theme'
 import { ROLES, raidSize } from '../lib/events'
 import {
+  addSignupChannel,
   deleteRaidTemplate,
   getRaidSettings,
   getRaidTemplates,
+  removeSignupChannel,
   saveRaidSettings,
   saveRaidTemplate,
 } from '../server/events.functions'
@@ -216,14 +225,21 @@ function RaidsInDiscord() {
   const router = useRouter()
   const { busy, error, run } = useAction()
   const [channelId, setChannelId] = useState(raids.channelId)
+  const [eventChannelId, setEventChannelId] = useState(raids.eventChannelId)
   const [minutes, setMinutes] = useState(String(raids.reminderMinutes))
-  const [saved, setSaved] = useState(false)
+  const [adding, setAdding] = useState('')
+  const [saved, setSaved] = useState('')
+  const named = (c: { id: string; name: string }) =>
+    c.name ? `#${c.name}` : c.id
+  const raidsChannel = raids.channels.find((c) => c.id === channelId)
+
   return (
-    <Card title="Raids in Discord">
+    <Card title="Events in Discord">
       <p className="mb-4 text-sm text-stone-400">
-        Each raid gets one post in this channel, kept up to date, with buttons
-        to reply from Discord. The roster being published, someone picked
-        dropping out, and the reminder are said under it.
+        Each raid gets one post in Discord, kept up to date, with buttons to
+        reply from there, and so does any other event with “Post in Discord”
+        ticked. The roster being published, someone picked dropping out, and the
+        reminder are said under the post.
       </p>
       {!raids.botReady && (
         <p className="mb-4 text-sm text-amber-300">
@@ -231,44 +247,151 @@ function RaidsInDiscord() {
           The README’s Discord setup says how to add it.
         </p>
       )}
+
+      <div className="mb-5">
+        <p className={label}>Signup channels</p>
+        {raids.channels.length === 0 ? (
+          <p className="text-sm text-stone-500">
+            None yet. Nothing is posted until one is added.
+          </p>
+        ) : (
+          <ul className="space-y-1">
+            {raids.channels.map((c) => (
+              <li key={c.id} className="flex items-center gap-2 text-sm">
+                <span className="text-stone-100">{named(c)}</span>
+                {c.name && (
+                  <span className="text-xs text-stone-500">{c.id}</span>
+                )}
+                <Button
+                  variant="danger"
+                  className="!px-2 !py-0.5"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      await removeSignupChannel({ data: { id: c.id } })
+                      if (channelId === c.id) setChannelId('')
+                      if (eventChannelId === c.id) setEventChannelId('')
+                      await router.invalidate()
+                      setSaved(`Removed ${named(c)}.`)
+                    })
+                  }
+                >
+                  Remove
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <form
+          className="mt-2 flex flex-wrap items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void run(async () => {
+              const added = await addSignupChannel({ data: { id: adding } })
+              // The first one added becomes the raids channel.
+              if (!channelId) setChannelId(adding)
+              setAdding('')
+              await router.invalidate()
+              setSaved(
+                `Added ${added.name ? `#${added.name}` : 'the channel'}.`,
+              )
+            })
+          }}
+        >
+          <Input
+            aria-label="Channel id"
+            value={adding}
+            inputMode="numeric"
+            placeholder="Channel ID, like 123456789012345678"
+            onChange={(e) => {
+              setAdding(e.target.value.trim())
+              setSaved('')
+            }}
+            className="w-72"
+          />
+          <Button type="submit" variant="ghost" disabled={busy || !adding}>
+            Add channel
+          </Button>
+        </form>
+        <p className={hint}>
+          In Discord, right-click a text channel and choose Copy Channel ID
+          (turn on Developer Mode under Advanced settings to see it). The bot
+          checks it can see the channel when you add it. In each one it needs
+          View Channel, Send Messages, Embed Links and Read Message History.
+          Members only need to see the channel: the buttons work without
+          permission to post.
+        </p>
+      </div>
+
       <form
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault()
           void run(async () => {
             await saveRaidSettings({
-              data: { channelId, reminderMinutes: Number(minutes) },
+              data: {
+                channelId,
+                eventChannelId,
+                reminderMinutes: Number(minutes),
+              },
             })
             await router.invalidate()
-            setSaved(true)
+            setSaved('Saved.')
           })
         }}
       >
-        <div>
-          <label htmlFor="raid-channel" className={label}>
-            Raids channel id
-          </label>
-          <Input
-            id="raid-channel"
-            value={channelId}
-            inputMode="numeric"
-            placeholder="123456789012345678"
-            onChange={(e) => {
-              setChannelId(e.target.value.trim())
-              setSaved(false)
-            }}
-            className="w-full"
-          />
-          <p className={hint}>
-            In Discord, right-click the channel and choose Copy Channel ID (turn
-            on Developer Mode under Advanced settings to see it). The bot must
-            be allowed to see the channel and send messages there. Leave it
-            empty to post nothing.
-          </p>
+        <div className="flex flex-wrap gap-4">
+          <div>
+            <label htmlFor="raid-channel" className={label}>
+              Raids go to
+            </label>
+            <Select
+              id="raid-channel"
+              value={channelId}
+              onChange={(e) => {
+                setChannelId(e.target.value)
+                setSaved('')
+              }}
+            >
+              <option value="">Nowhere</option>
+              {raids.channels.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {named(c)}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <label htmlFor="event-channel" className={label}>
+              Other events go to
+            </label>
+            <Select
+              id="event-channel"
+              value={eventChannelId}
+              onChange={(e) => {
+                setEventChannelId(e.target.value)
+                setSaved('')
+              }}
+            >
+              <option value="">
+                {raidsChannel
+                  ? `The raids channel (${named(raidsChannel)})`
+                  : 'The raids channel'}
+              </option>
+              {raids.channels.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {named(c)}
+                </option>
+              ))}
+            </Select>
+          </div>
         </div>
+        <p className={hint}>
+          An event can be given another channel from the list on its own form.
+        </p>
         <div>
           <label htmlFor="raid-reminder" className={label}>
-            Reminder, minutes before the raid
+            Reminder, minutes before the event
           </label>
           <Input
             id="raid-reminder"
@@ -278,7 +401,7 @@ function RaidsInDiscord() {
             value={minutes}
             onChange={(e) => {
               setMinutes(e.target.value)
-              setSaved(false)
+              setSaved('')
             }}
             className="w-28"
           />
@@ -291,7 +414,7 @@ function RaidsInDiscord() {
           <Button type="submit" disabled={busy}>
             {busy ? 'Saving…' : 'Save'}
           </Button>
-          {saved && <span className="text-sm text-emerald-300">Saved.</span>}
+          {saved && <span className="text-sm text-emerald-300">{saved}</span>}
         </div>
         <ErrorText error={error} />
       </form>

@@ -184,9 +184,11 @@ async function events(): Promise<string> {
       ).toLowerCase()
       return raid ? `${count}/${event[role.count]} ${name}` : `${count} ${name}`
     }).join(', ')
+    // Outside a raid a reply needs no character, so there may be no roles.
+    const withRoles = raid || going.some((s) => s.offers.length > 0)
     return (
       `**${event.title}**${event.repeats ? ' (weekly)' : ''}: ${time}\n` +
-      `Going: ${going.length} (${roles})${maybe > 0 ? `, maybe: ${maybe}` : ''}`
+      `Going: ${going.length}${withRoles ? ` (${roles})` : ''}${maybe > 0 ? `, maybe: ${maybe}` : ''}`
     )
   })
   if (listed.length > 8) lines.push(`…and ${listed.length - 8} more.`)

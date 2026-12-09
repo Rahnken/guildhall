@@ -14,7 +14,8 @@ export const Route = createFileRoute('/events')({
 })
 
 function Events() {
-  const { events, characters, officer, templates } = Route.useLoaderData()
+  const { events, characters, officer, templates, channels } =
+    Route.useLoaderData()
   const [adding, setAdding] = useState(false)
 
   return (
@@ -34,7 +35,11 @@ function Events() {
         </p>
         {adding && (
           <div className="mt-4 border-t border-stone-800 pt-4">
-            <EventForm templates={templates} onDone={() => setAdding(false)} />
+            <EventForm
+              templates={templates}
+              channels={channels}
+              onDone={() => setAdding(false)}
+            />
           </div>
         )}
         {events.length === 0 && !adding && (
@@ -51,6 +56,7 @@ function Events() {
           characters={characters}
           officer={officer}
           templates={templates}
+          channels={channels}
         />
       ))}
     </div>

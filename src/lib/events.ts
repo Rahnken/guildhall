@@ -30,6 +30,11 @@ export const MAX_OFFERS = 5
 export const raidSize = (setup: RaidSetup): number =>
   setup.tanks + setup.healers + setup.damage
 
+/** Whether an event has a post in Discord: every raid, and any event asked to. */
+export const postedInDiscord = (
+  event: RaidSetup & { postInDiscord: boolean },
+): boolean => raidSize(event) > 0 || event.postInDiscord
+
 /**
  * Reads a raid setup someone typed: whole numbers, none negative, and no
  * more players than a raid holds. Returns what is wrong with it otherwise.

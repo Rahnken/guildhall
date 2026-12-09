@@ -25,6 +25,10 @@ export type GuildEvent = Data['events'][number]
 type Signup = GuildEvent['signups'][number]
 type Character = Data['characters'][number]
 type Template = Data['templates'][number]
+type Channel = Data['channels'][number]
+
+/** A channel as officers know it: "#raid-signups", or its id when unnamed. */
+export const channelLabel = (c: Channel) => (c.name ? `#${c.name}` : c.id)
 
 const label = 'mb-1 block text-sm font-medium text-stone-300'
 const hint = 'mt-1 text-xs text-stone-500'
@@ -95,10 +99,12 @@ const setupSummary = (t: { tanks: number; healers: number; damage: number }) =>
 export function EventForm({
   event,
   templates,
+  channels,
   onDone,
 }: {
   event?: GuildEvent
   templates: Array<Template>
+  channels: Array<Channel>
   onDone: () => void
 }) {
   const router = useRouter()
@@ -109,6 +115,10 @@ export function EventForm({
     event ? toInputValue(event.startsAt) : '',
   )
   const [repeats, setRepeats] = useState(event?.repeats ?? false)
+  const [postInDiscord, setPostInDiscord] = useState(
+    event?.postInDiscord ?? false,
+  )
+  const [postChannelId, setPostChannelId] = useState(event?.postChannelId ?? '')
   // 'none' for a plain event, 'own' for numbers typed here, or a template id.
   const [from, setFrom] = useState(
     event && raidSize(event) > 0 ? 'own' : 'none',
@@ -131,6 +141,8 @@ export function EventForm({
           startsAt: at.toISOString(),
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           repeats,
+          postInDiscord,
+          postChannelId,
           raid: from === 'none' ? null : setup,
         },
       })
@@ -263,6 +275,51 @@ export function EventForm({
           replies and the same raid setup. Untick this to stop it repeating.
         </p>
       </div>
+      <div>
+        <label className="flex items-center gap-2 text-sm text-stone-200">
+          <input
+            type="checkbox"
+            checked={from !== 'none' || postInDiscord}
+            disabled={from !== 'none'}
+            onChange={(e) => setPostInDiscord(e.target.checked)}
+          />
+          Post in Discord
+        </label>
+        <p className={hint}>
+          {from !== 'none'
+            ? 'A raid always gets a post, with buttons to reply from Discord.'
+            : 'A post with Going, Maybe and Can’t make it buttons. One press is the whole reply; no character is needed.'}
+        </p>
+        {(from !== 'none' || postInDiscord) && (
+          <div className="mt-2">
+            <label htmlFor={id('channel')} className="text-xs text-stone-400">
+              Channel
+            </label>
+            <Select
+              id={id('channel')}
+              value={postChannelId}
+              onChange={(e) => setPostChannelId(e.target.value)}
+              className="mt-1 block"
+            >
+              <option value="">
+                The usual channel for {from !== 'none' ? 'raids' : 'events'}
+              </option>
+              {channels.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {channelLabel(c)}
+                </option>
+              ))}
+            </Select>
+            <p className={hint}>
+              Channels are added, and the usual ones chosen, on the{' '}
+              <Link to="/settings" className="text-sky-300 hover:underline">
+                Settings
+              </Link>{' '}
+              page.
+            </p>
+          </div>
+        )}
+      </div>
       <div className="flex items-center gap-2">
         <Button type="submit" disabled={busy}>
           {busy ? 'Saving…' : event ? 'Save changes' : 'Add event'}
@@ -281,6 +338,7 @@ export function EventCard({
   characters,
   officer,
   templates,
+  channels,
   page,
   children,
 }: {
@@ -288,6 +346,7 @@ export function EventCard({
   characters: Array<Character>
   officer: boolean
   templates: Array<Template>
+  channels: Array<Channel>
   /** On the event's own page, rather than in the list of them all. */
   page?: boolean
   /** Shown in place of the replies and the roster: the planner. */
@@ -311,6 +370,7 @@ export function EventCard({
         <EventForm
           event={event}
           templates={templates}
+          channels={channels}
           onDone={() => setEditing(false)}
         />
       </Card>
@@ -457,9 +517,12 @@ function Who({
   signup,
   withRole,
   maybe,
+  player,
 }: {
   signup: Signup
   withRole?: boolean
+  /** Names the player first, where the list is of people, not characters. */
+  player?: boolean
   /** Marks a reply of "maybe" where the list mixes them with "going". */
   maybe?: boolean
 }) {
@@ -467,6 +530,7 @@ function Who({
   const inBrowser = useInBrowser()
   return (
     <li>
+      {player && <span className="text-stone-200">{signup.member} · </span>}
       <span
         style={{ color: classColor(first.classToken) }}
         title={`Level ${first.level} ${className(first.classToken)}, played by ${signup.member}, in line since ${repliedText(signup.repliedAt, inBrowser)}`}
@@ -508,6 +572,56 @@ function Replies({ event }: { event: GuildEvent }) {
   const out = event.signups.filter((s) => s.reply === 'out')
   const raid = raidSize(event) > 0
 
+  // Not a raid: a reply needs no character, so people are listed by name.
+  if (!raid) {
+    const lists = [
+      {
+        title: 'Going',
+        list: event.signups.filter((s) => s.reply === 'going'),
+      },
+      {
+        title: 'Maybe',
+        list: event.signups.filter((s) => s.reply === 'maybe'),
+      },
+    ]
+    return (
+      <div className="mt-4 space-y-3 border-t border-stone-800 pt-3 text-sm">
+        <div className="grid gap-3 sm:grid-cols-2">
+          {lists.map(({ title, list }) => (
+            <div key={title}>
+              <h4 className="text-xs font-medium uppercase tracking-wide text-stone-500">
+                {title} · {list.length}
+              </h4>
+              {list.length === 0 ? (
+                <p className="text-stone-600">Nobody yet</p>
+              ) : (
+                <ul>
+                  {list.map((s) =>
+                    s.offers.length > 0 ? (
+                      <Who key={s.id} signup={s} withRole player />
+                    ) : (
+                      <li key={s.id}>
+                        <span className="text-stone-200">{s.member}</span>
+                        {s.note && (
+                          <span className="text-stone-400"> “{s.note}”</span>
+                        )}
+                      </li>
+                    ),
+                  )}
+                </ul>
+              )}
+            </div>
+          ))}
+        </div>
+        {out.length > 0 && (
+          <p className="text-stone-500">
+            Can’t make it: {out.map((s) => s.member).join(', ')}
+          </p>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div className="mt-4 space-y-3 border-t border-stone-800 pt-3 text-sm">
       <div className="grid gap-3 sm:grid-cols-3">
@@ -519,7 +633,7 @@ function Replies({ event }: { event: GuildEvent }) {
             <div key={role.key}>
               <h4 className="text-xs font-medium uppercase tracking-wide text-stone-500">
                 {role.plural} · {inRole.length}
-                {raid && ` of ${needed}`}
+                {` of ${needed}`}
               </h4>
               {inRole.length === 0 ? (
                 <p className="text-stone-600">Nobody yet</p>
@@ -616,14 +730,21 @@ function Answer({
   const { busy, error, run } = useAction()
   const mine = event.mine
   const allowed = characters.filter((c) => c.level >= event.minLevel)
+  // A raid is planned from characters and roles. Anything else only needs
+  // to know who is coming; saying which character is up to them.
+  const raid = raidSize(event) > 0
   const [offers, setOffers] = useState<Array<Offer>>(() =>
     mine && mine.offers.length > 0
       ? mine.offers
-      : allowed.slice(0, 1).map((c) => ({ characterId: c.id, role: 'damage' })),
+      : raid
+        ? allowed
+            .slice(0, 1)
+            .map((c) => ({ characterId: c.id, role: 'damage' }))
+        : [],
   )
   const [note, setNote] = useState(mine?.note ?? '')
 
-  if (characters.length === 0)
+  if (raid && characters.length === 0)
     return (
       <p className="mt-3 border-t border-stone-800 pt-3 text-sm text-stone-400">
         To reply, first say which characters are yours on{' '}
@@ -678,7 +799,7 @@ function Answer({
                 </option>
               ))}
             </Select>
-            {offers.length > 1 && (
+            {(offers.length > 1 || !raid) && (
               <Button
                 variant="ghost"
                 aria-label="Remove this option"
@@ -690,7 +811,7 @@ function Answer({
           </div>
         ))}
       </div>
-      {allowed.length === 0 && (
+      {raid && allowed.length === 0 && (
         <p className="mt-2 text-sm text-stone-400">
           None of your characters is level {event.minLevel} yet, so you can only
           say you can’t make it.
@@ -707,7 +828,7 @@ function Answer({
               ])
             }
           >
-            Add another option
+            {offers.length > 0 ? 'Add another option' : 'Say which character'}
           </Button>
         )}
         <Input
@@ -723,7 +844,9 @@ function Answer({
             key={reply.key}
             variant={mine?.reply === reply.key ? 'primary' : 'ghost'}
             aria-pressed={mine?.reply === reply.key}
-            disabled={busy || (reply.key !== 'out' && offers.length === 0)}
+            disabled={
+              busy || (raid && reply.key !== 'out' && offers.length === 0)
+            }
             onClick={() =>
               act(() =>
                 respondToEvent({
@@ -750,7 +873,9 @@ function Answer({
       <p className={hint}>
         {mine
           ? 'Your reply is highlighted. Change what you would bring or the note and press a reply again to update it.'
-          : 'Pick the character and role you would bring, then press a reply.'}
+          : raid
+            ? 'Pick the character and role you would bring, then press a reply.'
+            : 'Press a reply. Saying which character you would bring is optional.'}
         {event.minLevel > 0 &&
           ` Characters below level ${event.minLevel} can’t be picked.`}
       </p>

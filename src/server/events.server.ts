@@ -39,6 +39,8 @@ async function rollOver(now: Date): Promise<void> {
           healers: event.healers,
           damage: event.damage,
           minLevel: event.minLevel,
+          postInDiscord: event.postInDiscord,
+          postChannelId: event.postChannelId,
           previousId: event.id,
         },
       })
@@ -80,6 +82,10 @@ export async function listedEvents(now = new Date()) {
 export const eventById = (id: number) =>
   prisma.event.findUnique({ where: { id }, include: withReplies })
 
+/** The Discord channels events can be posted in, by name. */
+export const signupChannels = () =>
+  prisma.signupChannel.findMany({ orderBy: [{ name: 'asc' }, { id: 'asc' }] })
+
 /** The raid setups officers can start an event from. */
 export const raidTemplates = () =>
   prisma.raidTemplate.findMany({ orderBy: [{ id: 'asc' }] })
@@ -94,12 +100,13 @@ export async function eventsFor(
   viewer: { id: string; officer: boolean },
   events: Listed,
 ) {
-  const [characters, templates] = await Promise.all([
+  const [characters, templates, channels] = await Promise.all([
     prisma.character.findMany({
       where: { memberId: viewer.id, ...IN_GUILD },
       orderBy: [{ main: 'desc' }, { name: 'asc' }],
     }),
     viewer.officer ? raidTemplates() : [],
+    viewer.officer ? signupChannels() : [],
   ])
   // Officers pick rosters from the whole guild. Members are numbered rather
   // than named by their Discord id, which the page has no use for.
@@ -127,6 +134,8 @@ export async function eventsFor(
   return {
     officer: viewer.officer,
     templates,
+    /** Where an event's post can go, for the event form. Officers only. */
+    channels,
     guild: guild.map(({ memberId, ...c }) => ({
       ...c,
       owner: owner(memberId),
@@ -158,6 +167,8 @@ export async function eventsFor(
         healers: event.healers,
         damage: event.damage,
         minLevel: event.minLevel,
+        postInDiscord: event.postInDiscord,
+        postChannelId: viewer.officer ? event.postChannelId : '',
         weekly: event.previousId !== null,
         attendanceAt: viewer.officer ? event.attendanceAt : null,
         rosterPublished: published,

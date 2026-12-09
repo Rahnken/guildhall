@@ -5,14 +5,16 @@
 --   MankriksFluffersDB.guilds["Guild - Realm"].bank     each bank tab you have opened
 --   MankriksFluffersDB.guilds["Guild - Realm"].raids    who came to each raid (Raid.lua)
 --   MankriksFluffersDB.guilds["Guild - Realm"].professions   every character's professions
---   MankriksFluffersDB.guilds["Guild - Realm"].heard    recipes heard from OneForAll
---                                                       (both in GuildProfessions.lua)
+--   MankriksFluffersDB.guilds["Guild - Realm"].heard    professions heard from guildmates
+--                                         (GuildProfessions.lua and Share.lua)
 -- and one record per character you play:
 --   MankriksFluffersDB.characters["Name - Realm"].professions   levels and recipes
 -- The game only writes SavedVariables on logout or /reload. After that the
 -- website's sync script (or its upload page) reads the file.
 --
--- Nothing here is sent anywhere by the addon itself, and officer notes are
+-- The one thing the addon sends is the played character's professions, to
+-- guildmates who have the addon, over the guild's addon channel (Share.lua;
+-- /gh share off stops it). Nothing goes anywhere else, and officer notes are
 -- never recorded.
 
 -- The table the game shares between this addon's files; Icons.lua puts
@@ -131,6 +133,8 @@ end
 -- last saved, so it can offer to save.
 local function changed(name, what)
     if shared.professionChanged then shared.professionChanged(name, what) end
+    -- And Share.lua, so the guild hears about it.
+    if shared.shareChanged then shared.shareChanged() end
 end
 
 -- What Raid.lua needs from here.
@@ -318,6 +322,8 @@ local function characterRecord()
     end
     return character
 end
+
+shared.characterRecord = characterRecord
 
 local function professionRecord(character, name)
     local profession = character.professions[name]
@@ -629,6 +635,7 @@ local function status()
     for _ in pairs(guild.bank and guild.bank.tabs or {}) do tabs = tabs + 1 end
     say(tabs .. " bank tab(s) saved. Open a tab at the guild bank to save it.")
     if shared.guildProfessionStatus then shared.guildProfessionStatus(ago) end
+    if shared.shareStatus then shared.shareStatus() end
     local character = characterRecord()
     local listed = {}
     for name, profession in pairs(character and character.professions or {}) do
@@ -740,6 +747,10 @@ SlashCmdList["MANKRIKSFLUFFERS"] = function(msg)
         else
             say("type /reload to save.")
         end
+    elseif command == "share" or command == "who" then
+        if shared.shareCommand then
+            shared.shareCommand(command, (msg or ""):match("^%s*%S+%s*(.*)$"))
+        end
     elseif command == "button" then
         if shared.toggleButton then shared.toggleButton() end
     elseif command == "raid" then
@@ -752,6 +763,8 @@ SlashCmdList["MANKRIKSFLUFFERS"] = function(msg)
     else
         say("/gh status shows what is saved; /gh scan saves the roster now; " ..
                 "/gh sync reloads the interface so the game saves it; " ..
+                "/gh who <recipe> finds a guildmate who can make it; " ..
+                "/gh share off stops telling the guild your professions; " ..
                 "/gh raid takes a raid roster from the website; " ..
                 "/gh button turns the save button off or on.")
     end

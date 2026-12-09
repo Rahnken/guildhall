@@ -88,6 +88,7 @@ MankriksFluffersDB = {
         ["Hamuul"] = {
           ["Alchemy"] = { ["from"] = "oneforall", ["at"] = ${T0 + 5}, ["recipes"] = { ${ARCANE}, ${FORCE} } },
           ["Cooking"] = { ["from"] = "someone else", ["at"] = ${T0 + 5}, ["recipes"] = { 1 } },
+          ["Tailoring"] = { ["from"] = "guildhall", ["at"] = ${T0 + 6}, ["heard"] = ${T0 + 9}, ["skill"] = 140, ["max"] = 150, ["recipes"] = { ${LINEN_BAG} }, ["items"] = { 4238 }, ["sum"] = 7 },
         },
       },
     },
@@ -106,6 +107,19 @@ MankriksFluffersDB = {
       heardAt: T0 + 5,
       from: 'oneforall',
       spellIds: [ARCANE, FORCE],
+      itemIds: [],
+      skill: 0,
+      max: 0,
+    },
+    {
+      name: 'Hamuul',
+      profession: 'Tailoring',
+      heardAt: T0 + 6,
+      from: 'guildhall',
+      spellIds: [LINEN_BAG],
+      itemIds: [4238],
+      skill: 140,
+      max: 150,
     },
   ])
 })
@@ -283,4 +297,87 @@ test("a character's own file wins when it is newer, not when older", async () =>
     'test',
   )
   assert.deepEqual((await professionsOf('Cairne')).Alchemy.recipes, [ARCANE])
+})
+
+test("a guildmate's own copy of the addon gives a level and recipes", async () => {
+  const told = (
+    at: number,
+    skill: number,
+    spellIds: Array<number>,
+    itemIds: Array<number> = [],
+  ) => ({
+    guild,
+    bank: {},
+    heard: [
+      {
+        name: 'Jaina',
+        profession: 'Tailoring',
+        heardAt: at,
+        from: 'guildhall',
+        skill,
+        max: 225,
+        spellIds,
+        itemIds,
+      },
+    ],
+  })
+  // Jaina's Tailoring is 140 from the guild list at T0. Item 4238 is the
+  // Linen Bag, as the game sometimes names a recipe.
+  const result = await ingest(told(T0 + 300, 180, [], [4238]), 'test')
+  assert.equal(result.recipeListsHeard, 1)
+  assert.deepEqual(await professionsOf('Jaina'), {
+    Tailoring: { skill: 180, source: 'guildhall', recipes: [LINEN_BAG] },
+  })
+  // Read before what is held: nothing changes.
+  assert.equal(
+    (await ingest(told(T0 + 250, 170, []), 'test')).recipeListsHeard,
+    0,
+  )
+  // A newer level with no recipes read: the level moves, the list stays.
+  await ingest(told(T0 + 400, 185, []), 'test')
+  assert.deepEqual(await professionsOf('Jaina'), {
+    Tailoring: { skill: 185, source: 'guildhall', recipes: [LINEN_BAG] },
+  })
+  // Her own file, uploaded later still, wins over what was heard.
+  await storeCrafting(
+    {
+      characters: [
+        {
+          name: 'Jaina',
+          realm: 'Testrealm',
+          professions: [
+            {
+              name: 'Tailoring',
+              skill: 190,
+              max: 225,
+              scannedAt: T0 + 500,
+              recipes: [],
+            },
+          ],
+        },
+      ],
+    },
+    null,
+  )
+  assert.equal((await professionsOf('Jaina')).Tailoring.skill, 190)
+  // OneForAll's list, heard after, still replaces the recipes but not the level.
+  await ingest(
+    {
+      guild,
+      bank: {},
+      heard: [
+        {
+          name: 'Jaina',
+          profession: 'Tailoring',
+          heardAt: T0 + 600,
+          from: 'oneforall',
+          spellIds: [LINEN_BAG],
+        },
+      ],
+    },
+    'test',
+  )
+  assert.deepEqual(await professionsOf('Jaina'), {
+    Tailoring: { skill: 190, source: 'oneforall', recipes: [LINEN_BAG] },
+  })
 })

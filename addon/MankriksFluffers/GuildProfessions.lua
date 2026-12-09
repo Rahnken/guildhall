@@ -1,10 +1,12 @@
 -- Guild professions: what the addon learns about the guild's other
 -- characters, so that one person uploading covers everyone.
 --
--- Two sources, neither of which needs the other player to have this addon:
+-- Two sources, neither of which needs the other player to have this addon
+-- (Share.lua adds a third, from those who do):
 --
 --   The game's own guild profession list. It names every character with a
---   profession and their skill level, online or not, but no recipes.
+--   profession, online or not, but no recipes, and in the Forever client no
+--   level either: every level in it is 1.
 --     MankriksFluffersDB.guilds["Guild - Realm"].professions
 --       = { at, by, listed = { "Alchemy", ... },
 --           members = { { name, profession, skill }, ... } }
@@ -211,6 +213,7 @@ local function onRoster(guild, who)
     end
     return false
 end
+shared.onRoster = onRoster
 
 local function sorted(set)
     local list = {}
@@ -232,6 +235,10 @@ end
 local function save(guild, who, profession, set)
     guild.heard = guild.heard or {}
     guild.heard[who] = guild.heard[who] or {}
+    -- What this addon's own copies send says more (a level, when it was
+    -- read), so a list from one of them is kept.
+    local known = guild.heard[who][profession]
+    if known and known.from == "guildhall" then return end
     guild.heard[who][profession] = {
         from = "oneforall",
         at = time(),
@@ -344,14 +351,26 @@ function shared.guildProfessionStatus(ago)
     local guild = shared.guildRecord()
     if not guild then return end
     local scan = guild.professions
-    local heard = 0
+    local ours, theirs = 0, 0
     for _, professions in pairs(guild.heard or {}) do
-        if next(professions) then heard = heard + 1 end
+        local ourCopy, oneForAll = false, false
+        for _, list in pairs(professions) do
+            if list.from == "guildhall" then
+                ourCopy = true
+            else
+                oneForAll = true
+            end
+        end
+        if ourCopy then
+            ours = ours + 1
+        elseif oneForAll then
+            theirs = theirs + 1
+        end
     end
     say("guild professions " ..
             (scan and ("saved " .. ago(scan.at) .. " (" .. #scan.members ..
                 " entries)") or "not saved yet") ..
             (problem and (", last try: " .. problem) or "") ..
-            "; recipes heard from " .. heard ..
-            " character(s) with OneForAll.")
+            "; heard from " .. ours .. " character(s) with this addon and " ..
+            theirs .. " with OneForAll.")
 end

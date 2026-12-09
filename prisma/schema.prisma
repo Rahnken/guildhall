@@ -53,8 +53,9 @@ model Character {
 /// A profession a character has. That they have it comes from the game's
 /// guild profession list (read by any uploader's addon) or from the
 /// character's own addon file, whichever is newer. The level comes from that
-/// file: the Forever client's guild list reports every level as 1. The
-/// recipes come from that file, or from what OneForAll sent to the guild.
+/// file, or from the character's own copy of the addon telling the guild:
+/// the Forever client's guild list reports every level as 1. The recipes
+/// come from the same two, or from what OneForAll sent to the guild.
 model Profession {
   id          Int           @id @default(autoincrement())
   characterId Int
@@ -66,8 +67,9 @@ model Profession {
   maxSkill    Int
   /// When the level was read.
   scannedAt   DateTime
-  /// Where the recipe list came from: "own" (the character's addon file) or
-  /// "oneforall" (heard on the guild channel). Empty when there is no list.
+  /// Where the recipe list came from: "own" (the character's addon file),
+  /// "guildhall" (the character's copy of the addon, heard on the guild
+  /// channel) or "oneforall" (heard there too). Empty when there is no list.
   recipesSource String      @default("")
   /// When that list was read or heard; null when there is none. A list is
   /// only replaced by a newer one.

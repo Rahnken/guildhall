@@ -64,14 +64,26 @@ export type GuildProfessions = {
   members: Array<{ name: string; profession: string; skill: number }>
 }
 
-/** One character's recipes for one profession, as another addon sent them. */
+/**
+ * One character's profession as the uploader's addon heard it on the guild's
+ * addon channel: from OneForAll (recipes only), or from that character's own
+ * copy of this addon (the level as well).
+ */
 export type HeardRecipes = {
   name: string
   profession: string
-  /** Unix seconds: when the uploader's addon heard the list. */
+  /**
+   * Unix seconds. From OneForAll, when the uploader's addon heard the list;
+   * from this addon, when the sender's copy read the profession.
+   */
   heardAt: number
-  from: 'oneforall'
+  from: 'oneforall' | 'guildhall'
   spellIds: Array<number>
+  /** Recipes the game named by the item they make. Only from this addon. */
+  itemIds: Array<number>
+  /** 0 when not given: OneForAll sends no level. */
+  skill: number
+  max: number
 }
 
 export type RaidAttendance = {
@@ -207,20 +219,24 @@ export function parseSnapshot(input: unknown): Snapshot {
     const profession = text(h.profession, 30)
     const heardAt = whole(h.heardAt)
     if (!heardName || !PROFESSIONS.includes(profession) || !heardAt) continue
-    if (h.from !== 'oneforall') continue
-    const spellIds = [
+    if (h.from !== 'oneforall' && h.from !== 'guildhall') continue
+    const ids = (value: unknown) => [
       ...new Set(
-        list(h.spellIds)
+        list(value)
           .slice(0, MAX_RECIPES)
           .flatMap((id) => whole(id) || []),
       ),
     ]
+    const ours = h.from === 'guildhall'
     heard.push({
       name: heardName,
       profession,
       heardAt,
-      from: 'oneforall',
-      spellIds,
+      from: h.from,
+      spellIds: ids(h.spellIds),
+      itemIds: ours ? ids(h.itemIds) : [],
+      skill: ours ? Math.min(whole(h.skill) ?? 0, 9999) : 0,
+      max: ours ? Math.min(whole(h.max) ?? 0, 9999) : 0,
     })
   }
 
@@ -297,7 +313,8 @@ export function snapshotsFromSavedVariables(source: string): Array<Snapshot> {
             listed: list(record(g.professions).listed),
             members: list(record(g.professions).members),
           },
-          // Saved as heard["Name"]["Alchemy"] = { from, at, recipes = { ids } }.
+          // Saved as heard["Name"]["Alchemy"] = { from, at, recipes = { ids } },
+          // and from this addon's copies also { skill, max, items = { ids } }.
           heard: Object.entries(record(g.heard)).flatMap(([name, byName]) =>
             Object.entries(record(byName)).map(([profession, rawHeard]) => {
               const h = record(rawHeard)
@@ -307,6 +324,9 @@ export function snapshotsFromSavedVariables(source: string): Array<Snapshot> {
                 heardAt: h.at,
                 from: h.from,
                 spellIds: list(h.recipes),
+                itemIds: list(h.items),
+                skill: h.skill,
+                max: h.max,
               }
             }),
           ),

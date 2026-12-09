@@ -777,6 +777,9 @@ SlashCmdList["MANKRIKSFLUFFERS"] = function(msg)
                     (waiting .. " item(s) still loading from the server: " ..
                         "run /gh icons again in a few seconds.") or
                     "every item's tooltip is saved. /reload to write it out.")
+        else
+            say("/gh icons is for the website's maintainer; this copy of " ..
+                    "the addon does not include it.")
         end
     elseif command == "sync" then
         -- The game only writes the addon's data when the interface reloads;

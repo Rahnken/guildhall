@@ -43,7 +43,10 @@ function GetGuildRosterInfo(i)
 end
 function GetGuildRosterLastOnline(i) if members[i][9] then return nil end return 0, 0, 2, 3 end
 function GetGuildRosterShowOffline() return showOffline end
-function SetGuildRosterShowOffline(v) showOffline = v; toggles = toggles + 1 end
+-- After a fresh login the real client says offline members are showing (it remembers the
+-- setting) while its profession list holds only online members, until the setting is set again.
+local tradeStale = false
+function SetGuildRosterShowOffline(v) showOffline = v; toggles = toggles + 1; if v then tradeStale = false end end
 function GuildRoster() requests = requests + 1 end
 function GetCurrentGuildBankTab() return 2 end
 function GetNumGuildBankTabs() return 3 end
@@ -70,7 +73,7 @@ local function tradeRows()
     rows[#rows + 1] = {h[1], h[3], 1, h[2], 0, 0, #all}
     if not h[3] then
       for _, m in ipairs(all) do
-        if (showOffline and not tradeLag) or m[2] then
+        if (showOffline and not tradeLag and not tradeStale) or m[2] then
           rows[#rows + 1] = {h[1], nil, nil, nil, nil, nil, nil, m[1], m[1], "Class", m[2], "Zone", m[3]}
         end
       end
@@ -148,7 +151,7 @@ fire("GUILD_ROSTER_UPDATE")           -- full list now
 assert(#g.roster == 5, "full roster saved")
 assert(showOffline == false, "setting restored")
 fire("GUILD_ROSTER_UPDATE")           -- the update caused by restoring: throttled
-assert(toggles == 2, "no toggle loop, got " .. toggles)
+assert(toggles == 3, "no toggle loop (on for the roster, set again for the professions, off), got " .. toggles)
 assert(g.roster[1].name == "Thrall" and g.roster[1].class == "WARRIOR")
 assert(g.roster[3].lastOnlineHours == 51 and g.roster[1].lastOnlineHours == nil)
 for _, m in ipairs(g.roster) do for _, v in pairs(m) do assert(v ~= "officer secret") end end
@@ -181,6 +184,12 @@ local before = toggles
 now = now + 400; fire("GUILD_ROSTER_UPDATE")
 assert(g.professions.at == now and #g.professions.members == 3, "offline members' professions read without the roster scan's help")
 assert(showOffline == false and toggles == before + 2 and GetNumGuildTradeSkill() == 3, "shown for the read, then hidden again")
+-- A setting left on from the last session: the client reports it on, the list is still online-only.
+showOffline = true; tradeStale = true
+now = now + 400; fire("GUILD_ROSTER_UPDATE")
+assert(g.professions.at == now and #g.professions.members == 3, "set again even though the client said it was on")
+assert(showOffline == true, "and left on, as the player had it")
+showOffline = false
 rosterShowsAll = false
 -- The real game fills the list in a moment after offline members are shown: the read waits for it.
 local timers = {}
@@ -199,8 +208,8 @@ runTimers(); assert(#timers == 0, "the timer stops once the read has ended")
 tradeLag = true; g.professions.at = 1
 now = now + 400; fire("GUILD_ROSTER_UPDATE"); fire("GUILD_ROSTER_UPDATE")
 runTimers(); assert(showOffline == true and #timers == 1, "looks again once a second")
-now = now + 21; runTimers()
-assert(g.professions.at == 1 and showOffline == false and #timers == 1 and GetNumGuildTradeSkill() == 3, "gives up after twenty seconds, with one timer left: a later try")
+now = now + 31; runTimers()
+assert(g.professions.at == 1 and showOffline == false and #timers == 1 and GetNumGuildTradeSkill() == 3, "gives up after thirty seconds, with one timer left: a later try")
 -- That later try saves it once the game has the whole list.
 tradeLag = false; now = now + 30; runTimers()
 assert(g.professions.at == now and showOffline == false and #timers == 0, "tried again later, and saved")
@@ -459,7 +468,7 @@ local said = table.concat(chat, " | "); assert(said:find("a guildmate has versio
 C_Timer = nil
 -- What happened this session is kept for the window, newest last.
 local did = {}; for _, line in ipairs(S.activity) do did[#did + 1] = line.text end; did = table.concat(did, " | ")
-for _, expected in ipairs({ "Roster saved: ", "Guild professions saved: 3 entries in 2 professions", "Waiting up to 20 seconds", "Trying again in 30 seconds", "OneForAll: heard Hamuul's Alchemy, 3 recipes.", "Sharing: telling the guild about Alchemy, Cooking.", "Sharing: asking Hamuul for the Alchemy list (3 recipes).", "Sharing: saved Hamuul's Alchemy 300, 3 recipes.", "the game is throttling", "in combat, holding", "Cairne is online with the addon (version 10.0.1)" }) do
+for _, expected in ipairs({ "Roster saved: ", "Guild professions saved: 3 entries in 2 professions", "Waiting up to 30 seconds", "Trying again in 30 seconds", "OneForAll: heard Hamuul's Alchemy, 3 recipes.", "Sharing: telling the guild about Alchemy, Cooking.", "Sharing: asking Hamuul for the Alchemy list (3 recipes).", "Sharing: saved Hamuul's Alchemy 300, 3 recipes.", "the game is throttling", "in combat, holding", "Cairne is online with the addon (version 10.0.1)" }) do
   assert(did:find(expected, 1, true), "activity mentions: " .. expected)
 end
 assert(#S.activity <= 200 and type(S.statusText()[1]) == "string", "a bounded log, and the status as lines")

@@ -29,7 +29,7 @@ local log = shared.log
 -- shown and its headers are opened. In case another client takes a moment
 -- over it, a read that is short of what the headers say is tried again, on
 -- the game's own update events and once a second, for this long.
-local WAIT_SECONDS = 20
+local WAIT_SECONDS = 30
 
 -- The read in progress: { done, deadline, opened, hidOffline, began }, or nil.
 local waiting
@@ -65,9 +65,13 @@ end
 local function showOffline()
     if type(GetGuildRosterShowOffline) ~= "function" or
         type(SetGuildRosterShowOffline) ~= "function" then return false end
-    if GetGuildRosterShowOffline() then return false end
+    -- Set even when the client says they are showing already. The setting
+    -- is remembered between sessions, but after a fresh login the profession
+    -- list holds only online members until it is set again, while the client
+    -- goes on answering that it is on.
+    local hidden = not GetGuildRosterShowOffline()
     SetGuildRosterShowOffline(true)
-    return true
+    return hidden
 end
 
 local function putBack(opened, hidOffline)

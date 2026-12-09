@@ -149,6 +149,15 @@ The addon is called **Mankrik's Fluffers Guildhall** in game: the folder is `Man
 
 Officer notes are never recorded. `/gh status` shows what is saved and `/gh scan` saves the roster immediately.
 
+**Publishing to CurseForge.** The addon is also on CurseForge (project 1862518), so members can install and update it with the CurseForge app. Merging to `main` publishes nothing there. To publish, bump `## Version` in the `.toc`, merge, then tag that version and push the tag; the tag's message becomes the changelog:
+
+```bash
+git tag -a addon-v0.7.0 -m "Reads the guild's professions with the roster."
+git push origin addon-v0.7.0
+```
+
+`.github/workflows/addon-release.yml` then checks the tag against the `.toc`, runs the addon test, and uploads the same zip the site serves. It needs the repository secret `CF_API_TOKEN` and the repository variable `CF_GAME_VERSION_IDS`; running the workflow by hand lists the game version ids CurseForge knows.
+
 Install it with `npm run addon:install`, or copy the `addon/MankriksFluffers` folder into the game's `Interface/AddOns`. Set `WOW_FOREVER_DIR` in `.env.local` if the game is not in the default location.
 
 The roster and bank capture have been confirmed working in the Forever client. The game's guild profession list was read by hand in the Forever client (370 rows for the guild, offline members included), and OneForAll's messages were read from its source and its saved file; the addon's own code for both, and the profession capture, have only been run against the fake client in `tests/addon.test.lua`.

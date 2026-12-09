@@ -1,0 +1,95 @@
+name: Addon release
+
+# Publishes the addon to CurseForge. Merging to main deploys the website and
+# publishes nothing here: the addon goes out only when a tag named after its
+# version is pushed, for example
+#
+#   git tag -a addon-v0.7.0 -m "What changed, for the changelog"
+#   git push origin addon-v0.7.0
+#
+# The file uploaded is the zip the website serves (scripts/zip-addon.mjs).
+#
+# Needs the repository secret CF_API_TOKEN (a CurseForge API token) and the
+# repository variable CF_GAME_VERSION_IDS: the CurseForge id of the game
+# version the addon is for, or several separated by commas. Run this workflow
+# by hand ("Run workflow") to list the ids CurseForge knows.
+on:
+  push:
+    tags: ['addon-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CF_PROJECT_ID: '1862518'
+  # The upload API's address is the site the project is on.
+  CF_API: https://wow.curseforge.com/api
+
+jobs:
+  versions:
+    name: List CurseForge game versions
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Game versions
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          curl --fail-with-body --silent --show-error \
+            -H "X-Api-Token: $CF_API_TOKEN" "$CF_API/game/versions" > versions.json
+          echo "Every version CurseForge lists, newest id first: id, type, name."
+          jq -r 'sort_by(-.id)[] | "\(.id)\t\(.gameVersionTypeID)\t\(.name)"' versions.json
+
+  release:
+    name: Publish to CurseForge
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+
+      - name: The tag is the addon's version
+        id: version
+        run: |
+          version=$(sed -n 's/^## Version: *//p' addon/MankriksFluffers/MankriksFluffers.toc | tr -d '\r')
+          if [ "$GITHUB_REF_NAME" != "addon-v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the addon's version, $version. Bump ## Version in the .toc, or tag addon-v$version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Addon test
+        run: npm run test:addon
+
+      - name: Pack the addon
+        run: node scripts/zip-addon.mjs
+
+      - name: Upload
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          GAME_VERSION_IDS: ${{ vars.CF_GAME_VERSION_IDS }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if ! printf '%s' "$GAME_VERSION_IDS" | grep -Eq '^[0-9]+(,[0-9]+)*$'; then
+            echo "::error::Set the repository variable CF_GAME_VERSION_IDS to the CurseForge game version id (run this workflow by hand to list them)."
+            exit 1
+          fi
+          # The changelog is the tag's own message; checkout leaves that behind.
+          git fetch --quiet --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          changelog=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME")
+          [ -n "$changelog" ] || changelog="Version $VERSION."
+          metadata=$(jq -n \
+            --arg changelog "$changelog" \
+            --arg name "Mankrik's Fluffers Guildhall $VERSION" \
+            --argjson versions "[$GAME_VERSION_IDS]" \
+            '{changelog: $changelog, changelogType: "markdown", displayName: $name, releaseType: "release", gameVersions: $versions}')
+          curl --fail-with-body --silent --show-error \
+            -H "X-Api-Token: $CF_API_TOKEN" \
+            --form-string "metadata=$metadata" \
+            -F "file=@public/MankriksFluffers.zip" \
+            "$CF_API/projects/$CF_PROJECT_ID/upload-file"

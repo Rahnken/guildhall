@@ -581,7 +581,7 @@ local function button(parent, label, width, onClick)
 end
 
 -- The window is this wide: four groups side by side.
-local WIDTH, COLUMNS, COLUMN, LINE = 440, 4, 104, 14
+local WIDTH, COLUMNS, COLUMN, LINE = 580, 4, 139, 18
 -- A group's block: its heading and five names, and the gap under it.
 local BLOCK = LINE * (GROUP_SIZE + 1) + 8
 -- Where the groups start, under the paste box and its hint.
@@ -600,7 +600,7 @@ local ROLE_COORDS = {
 }
 -- What the game calls each role, to ask it where the icon is.
 local GAME_ROLE = {tank = "TANK", healer = "HEALER", damage = "DAMAGER"}
-local ICON = 14
+local ICON = 16
 
 -- Where a role's icon sits in the picture: the game's own answer when it
 -- gives one, else the places above.
@@ -649,7 +649,7 @@ local function playerLine(parent)
     line.icon:SetSize(ICON, ICON)
     line.icon:SetPoint("LEFT", 1, 0)
     line.icon:SetTexture(ROLE_ICONS)
-    line.text = line:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    line.text = line:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     line.text:SetPoint("LEFT", ICON + 4, 0)
     line.text:SetWidth(COLUMN - ICON - 10)
     line.text:SetJustifyH("LEFT")
@@ -759,26 +759,26 @@ local function build()
     -- and reused, then who is here without being on the roster, then the
     -- moves "Groups" would make.
     f.headings, f.lines = {}, {}
-    f.extra = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.extra = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     f.extra:SetWidth(WIDTH - 24)
     f.extra:SetJustifyH("LEFT")
-    f.moves = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.moves = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     f.moves:SetWidth(WIDTH - 24)
     f.moves:SetJustifyH("LEFT")
 
-    f.groups = button(f, "Groups", 70, function()
+    f.groups = button(f, "Groups", 100, function()
         Raid.arrange(true)
         Raid.refresh()
     end)
     local row = {
-        button(f, "Load", 70, load),
-        button(f, "Invite", 70, function() Raid.invite(); Raid.refresh() end),
+        button(f, "Load", 100, load),
+        button(f, "Invite", 100, function() Raid.invite(); Raid.refresh() end),
         f.groups,
-        button(f, "Clear", 70, function() Raid.clear(); Raid.refresh() end),
-        button(f, "Close", 70, function() f:Hide() end)
+        button(f, "Clear", 100, function() Raid.clear(); Raid.refresh() end),
+        button(f, "Close", 100, function() f:Hide() end)
     }
     for i, b in ipairs(row) do
-        b:SetPoint("BOTTOMLEFT", 12 + (i - 1) * 78, 12)
+        b:SetPoint("BOTTOMLEFT", 12 + (i - 1) * 112, 12)
     end
     return f
 end
@@ -817,7 +817,7 @@ local function draw(f)
         local x, y = 12 + column * COLUMN, -(PANEL_TOP + rowIndex * BLOCK)
         local heading = f.headings[g]
         if not heading then
-            heading = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            heading = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
             f.headings[g] = heading
         end
         heading:ClearAllPoints()
@@ -868,7 +868,7 @@ local function draw(f)
         text:Show()
         local lines = select(2, value:gsub("\n", "\n")) + 1
         local height = text.GetStringHeight and text:GetStringHeight() or 0
-        bottom = bottom + math.max(height, lines * 12) + 8
+        bottom = bottom + math.max(height, lines * 14) + 8
     end
     under(f.extra, (panel and #panel.extra > 0) and
               ("Here but not on the roster: " ..

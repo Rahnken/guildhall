@@ -22,7 +22,7 @@ let raids: typeof Raids
 
 /** Every new message the bot sent, oldest first. */
 const sent: Array<{ content: string; users: Array<string> }> = []
-globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+globalThis.fetch = async (_url: unknown, init?: RequestInit) => {
   const body = JSON.parse(String(init?.body ?? '{}')) as {
     content?: string
     allowed_mentions?: { users?: Array<string> }
@@ -33,7 +33,7 @@ globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
       users: body.allowed_mentions?.users ?? [],
     })
   return new Response(JSON.stringify({ id: '900' }), { status: 200 })
-}) as typeof fetch
+}
 
 const HOUR = 60 * 60 * 1000
 let eventId = 0

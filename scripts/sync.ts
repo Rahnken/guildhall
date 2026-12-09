@@ -24,6 +24,55 @@ const siteUrl = (
 ).replace(/\/$/, '')
 const token = process.env.INGEST_TOKEN?.trim() ?? ''
 
+/**
+ * Sends one upload and returns the site's answer, or throws with what went
+ * wrong in words that say what to change.
+ */
+async function post<T extends object>(
+  path: string,
+  body: unknown,
+  /** A field every real answer has, to tell the site from some other page. */
+  expects: keyof T & string,
+): Promise<{
+  ok: boolean
+  status: number
+  body: Partial<T> & { error?: string }
+}> {
+  let response: Response
+  try {
+    response = await fetch(`${siteUrl}${path}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(body),
+      // Following a redirect would turn the upload into a page request and
+      // lose the data, with a "200 OK" to show for it.
+      redirect: 'manual',
+    })
+  } catch {
+    throw new Error(
+      `Could not reach ${siteUrl}. Check SITE_URL in .env.local, and that the site is running.`,
+    )
+  }
+  if (response.status >= 300 && response.status < 400) {
+    const to = response.headers.get('location') ?? ''
+    const origin = URL.canParse(to) ? new URL(to).origin : ''
+    throw new Error(
+      `${siteUrl} redirects elsewhere, so nothing was uploaded.` +
+        (origin ? ` Set SITE_URL in .env.local to ${origin}` : ''),
+    )
+  }
+  const answer = (await response.json().catch(() => null)) as
+    (Partial<T> & { error?: string }) | null
+  if (response.ok && (!answer || !(expects in answer)))
+    throw new Error(
+      `${siteUrl} answered, but not the way the guild site does, so nothing was uploaded. Check SITE_URL in .env.local.`,
+    )
+  return { ok: response.ok, status: response.status, body: answer ?? {} }
+}
+
 /** The file to read: the one named on the command line, or the game's. */
 const locate = (): string => fileArg || locateSaved()
 
@@ -35,18 +84,12 @@ async function uploadCrafting(source: string): Promise<void> {
     console.log(`Would upload professions. ${describeCrafting(crafting)}`)
     return
   }
-  const response = await fetch(`${siteUrl}/api/crafting`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify(crafting),
-  })
-  const body = (await response.json().catch(() => ({}))) as {
-    lines?: Array<string>
-    error?: string
-  }
+  const response = await post<{ lines: Array<string> }>(
+    '/api/crafting',
+    crafting,
+    'lines',
+  )
+  const body = response.body
   if (response.ok) for (const line of body.lines ?? []) console.log(line)
   else
     console.error(
@@ -70,18 +113,12 @@ async function upload(file: string): Promise<boolean> {
       console.log(`Would upload ${describe(snapshot)}`)
       continue
     }
-    const response = await fetch(`${siteUrl}/api/ingest`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(snapshot),
-    })
-    const body = (await response.json().catch(() => ({}))) as {
-      summary?: string
-      error?: string
-    }
+    const response = await post<{ summary: string }>(
+      '/api/ingest',
+      snapshot,
+      'summary',
+    )
+    const body = response.body
     if (response.ok) console.log(`${describe(snapshot)}. ${body.summary}`)
     else {
       ok = false
@@ -102,19 +139,25 @@ async function main() {
     )
   const file = locate()
   console.log(`Reading ${file}`)
-  const ok = await upload(file)
+  if (!flag('dry')) console.log(`Uploading to ${siteUrl}`)
 
   if (!flag('watch')) {
-    if (!ok) process.exitCode = 1
+    if (!(await upload(file))) process.exitCode = 1
     return
   }
+  // A site that is down now may be back by the time the game next saves.
+  await upload(file).catch((error) =>
+    console.error(error instanceof Error ? error.message : String(error)),
+  )
   console.log(
     'Watching for the game to save (logout or /reload). Ctrl+C to stop.',
   )
   watchFile(file, { interval: 5000 }, (now, before) => {
     if (now.mtimeMs === before.mtimeMs || now.size === 0) return
     console.log(`\n${new Date().toLocaleTimeString()}: the game saved`)
-    upload(file).catch((error) => console.error(String(error)))
+    upload(file).catch((error) =>
+      console.error(error instanceof Error ? error.message : String(error)),
+    )
   })
 }
 

@@ -149,12 +149,23 @@ export const getRecipe = createServerFn({ method: 'GET' })
           : []
       }),
     )
-    const [known, bank] = await Promise.all([
+    const [known, unlisted, bank] = await Promise.all([
       prisma.knownRecipe.findMany({
         where: { spellId: recipe.spellId },
         include: {
           profession: { include: { character: { include: { member: true } } } },
         },
+      }),
+      // Characters with the profession at a high enough level whose recipes
+      // nobody has sent: they may know it, and are worth asking.
+      prisma.profession.findMany({
+        where: {
+          name: recipe.profession,
+          recipesAt: null,
+          skill: { gte: Math.max(recipe.skill ?? 1, 1) },
+        },
+        orderBy: [{ skill: 'desc' }, { character: { name: 'asc' } }],
+        include: { character: { include: { member: true } } },
       }),
       prisma.bankItem.groupBy({
         by: ['itemId'],
@@ -202,6 +213,18 @@ export const getRecipe = createServerFn({ method: 'GET' })
           skill: k.profession.skill,
         }))
         .sort((a, b) => b.skill - a.skill),
+      /**
+       * Not known to have the recipe, but with the skill for it and no
+       * recipe list on record. A recipe that is bought or found is not
+       * learned just by reaching the level, so this is who to ask.
+       */
+      mayKnow: unlisted.map((p) => ({
+        character: p.character.name,
+        classToken: p.character.classToken,
+        player: p.character.member?.name ?? null,
+        mine: p.character.memberId === viewer.id,
+        skill: p.skill,
+      })),
     }
   })
 

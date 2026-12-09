@@ -49,6 +49,37 @@ function GetGuildBankTabInfo(t) return "Materials", "icon", true end
 function GetGuildBankItemLink(t, s) if s == 1 or s == 5 then return "|cffffffff|Hitem:2589:0:0|h[Linen Cloth]|h|r" end end
 function GetGuildBankItemInfo(t, s) return "tex", s == 1 and 20 or 3 end
 function GetGuildBankMoney() return 1234567 end
+-- The game's guild profession list: three headers, collapsed at first, and
+-- offline members hidden unless they are showing. Jewelcrafting is not a
+-- profession the addon records.
+local tradeHeaders = { {171, "Alchemy", true}, {164, "Blacksmithing", true}, {999, "Jewelcrafting", true} }
+local tradeMembers = {
+  [171] = { {"Hamuul", true, 60}, {"Jaina", false, 1} },
+  [164] = { {"Cairne-Testrealm", false, 210} },
+  [999] = { {"Rexxar", false, 5} },
+}
+local function tradeRows()
+  local rows = {}
+  for _, h in ipairs(tradeHeaders) do
+    local all = tradeMembers[h[1]]
+    rows[#rows + 1] = {h[1], h[3], 1, h[2], 0, 0, #all}
+    if not h[3] then
+      for _, m in ipairs(all) do
+        if showOffline or m[2] then
+          rows[#rows + 1] = {h[1], nil, nil, nil, nil, nil, nil, m[1], m[1], "Class", m[2], "Zone", m[3]}
+        end
+      end
+    end
+  end
+  return rows
+end
+local function setCollapsed(id, v) for _, h in ipairs(tradeHeaders) do if h[1] == id then h[3] = v end end end
+function GetNumGuildTradeSkill() return #tradeRows() end
+function GetGuildTradeSkillInfo(i) local r = tradeRows()[i]; if r then return (table.unpack or unpack)(r, 1, 13) end end
+function ExpandGuildTradeSkillHeader(id) setCollapsed(id, false) end
+function CollapseGuildTradeSkillHeader(id) setCollapsed(id, true) end
+local prefixes = {}
+C_ChatInfo = { RegisterAddonMessagePrefix = function(prefix) prefixes[prefix] = true end }
 -- Skills page: a collapsed "Secondary Skills" section hides Cooking at first.
 local secondaryOpen = false
 local skills = {
@@ -122,6 +153,48 @@ fire("GUILD_ROSTER_UPDATE"); assert(#g.roster == 5, "throttled within 5 minutes"
 now = now + 300
 fire("GUILD_ROSTER_UPDATE"); fire("GUILD_ROSTER_UPDATE"); fire("GUILD_ROSTER_UPDATE")
 assert(#g.roster == 6 and showOffline == false, "picked up the new member later")
+-- Everyone's professions come with the roster, from the game's own list.
+local gp = g.professions
+assert(gp and gp.by == "Rahn Ken" and #gp.listed == 2 and gp.listed[1] == "Alchemy" and gp.listed[2] == "Blacksmithing", "professions the addon records are listed")
+assert(#gp.members == 3, "offline members included, Jewelcrafting left out, got " .. #gp.members)
+assert(gp.members[2].name == "Jaina" and gp.members[2].profession == "Alchemy" and gp.members[2].skill == 1)
+assert(gp.members[3].name == "Cairne" and gp.members[3].skill == 210, "realm suffix dropped")
+assert(GetNumGuildTradeSkill() == 3, "headers are collapsed again afterwards")
+-- With offline members hidden the list is short of what its headers say: not saved.
+gp.at = 1
+assert(ADDON_TABLE.scanGuildProfessions() == nil and g.professions.at == 1, "a partial profession list is not saved")
+-- Recipes heard from OneForAll users in the guild.
+assert(prefixes.OFAPR, "asks the game for OneForAll's guild messages")
+local function enc(n) local d, s = "0123456789abcdefghijklmnopqrstuvwxyz", "" repeat s = d:sub(n % 36 + 1, n % 36 + 1) .. s; n = math.floor(n / 36) until n == 0 return s end
+local function ofa(message, sender, channel) handler(nil, "CHAT_MSG_ADDON", "OFAPR", message, channel or "GUILD", sender or "Hamuul-Testrealm") end
+ofa("H\tabc123")
+ofa("B\tAlchemy\t#2.ab")
+ofa("D\tAlchemy\t#1.ab," .. enc(2331) .. "," .. enc(2330))
+assert(g.heard == nil, "nothing is saved until every packet has arrived")
+ofa("D\tAlchemy\t#1.ab," .. enc(7))    -- the same packet again
+ofa("D\tAlchemy\t#2.zz," .. enc(8))    -- another transfer's packet
+ofa("D\tAlchemy\t#2.ab," .. enc(1245250))
+local heard = g.heard.Hamuul.Alchemy
+assert(heard.from == "oneforall" and #heard.recipes == 3 and heard.recipes[1] == 2330 and heard.recipes[3] == 1245250, "a complete list is saved, sorted")
+-- A list that does not all arrive in time leaves the saved one alone.
+ofa("B\tAlchemy\t#2.cd"); ofa("D\tAlchemy\t#1.cd," .. enc(9)); now = now + 20; ofa("D\tAlchemy\t#2.cd," .. enc(10))
+assert(#g.heard.Hamuul.Alchemy.recipes == 3, "an incomplete list is given up on")
+-- Not the guild channel, not a guild member, a profession the addon does not record, or the player's own echo: ignored.
+ofa("B\tAlchemy\t#0.ef", "Hamuul", "WHISPER")
+ofa("B\tAlchemy\t#0.ef", "Stranger")
+ofa("D\tJewelcrafting\t" .. enc(5), "Hamuul")
+ofa("D\tAlchemy\t" .. enc(5), "Rahn Ken")
+assert(#g.heard.Hamuul.Alchemy.recipes == 3 and g.heard.Stranger == nil and g.heard["Rahn Ken"] == nil and g.heard.Hamuul.Jewelcrafting == nil)
+-- OneForAll before 6.1 sends no count: its packets are added to the list.
+ofa("D\tCooking\t" .. enc(2538) .. "," .. enc(2539), "Jaina"); ofa("D\tCooking\t" .. enc(2540), "Jaina")
+assert(#g.heard.Jaina.Cooking.recipes == 3, "old packets add up")
+-- The sender's list of professions drops the ones no longer on it; an empty list is a list.
+ofa("B\tCooking\t#0.gh"); assert(#g.heard.Hamuul.Cooking.recipes == 0)
+ofa("P\tAlchemy"); assert(g.heard.Hamuul.Cooking == nil and g.heard.Hamuul.Alchemy ~= nil, "a dropped profession is forgotten")
+-- Someone who has left the guild is forgotten at the next full roster.
+g.heard.Gone = { Alchemy = { from = "oneforall", at = 1, recipes = {} } }
+now = now + 400; fire("GUILD_ROSTER_UPDATE"); fire("GUILD_ROSTER_UPDATE"); fire("GUILD_ROSTER_UPDATE")
+assert(g.heard.Gone == nil and g.heard.Hamuul ~= nil and g.professions.at > 1, "heard lists follow the roster")
 fire("GUILDBANKBAGSLOTS_CHANGED")
 local tab = g.bank.tabs[2]
 assert(tab.name == "Materials" and #tab.items == 2 and tab.items[1].id == 2589 and tab.items[1].name == "Linen Cloth" and tab.items[2].count == 3)

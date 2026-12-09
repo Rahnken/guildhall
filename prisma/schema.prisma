@@ -17,6 +17,10 @@ model Guild {
   rosterAt   DateTime?
   rosterBy   String    @default("")
   bankCopper BigInt?
+  /// When the game's guild profession list was last read by an uploader's
+  /// addon, and by which character.
+  professionsAt DateTime?
+  professionsBy String   @default("")
 }
 
 /// A guild member's character, replaced from each roster upload.
@@ -46,15 +50,27 @@ model Character {
   @@index([memberId])
 }
 
-/// A profession a character has, as their Guildhall addon last saw it.
+/// A profession a character has. That they have it, and the level, come
+/// from the game's guild profession list (read by any uploader's addon) or
+/// from the character's own addon file, whichever is newer. The recipes come
+/// from that file, or from what OneForAll sent to the guild.
 model Profession {
   id          Int           @id @default(autoincrement())
   characterId Int
   character   Character     @relation(fields: [characterId], references: [id], onDelete: Cascade)
   name        String
+  /// 0 when only a recipe list has been heard and no level is known yet.
   skill       Int
+  /// 0 when not known: the guild profession list does not give it.
   maxSkill    Int
+  /// When the level was read.
   scannedAt   DateTime
+  /// Where the recipe list came from: "own" (the character's addon file) or
+  /// "oneforall" (heard on the guild channel). Empty when there is no list.
+  recipesSource String      @default("")
+  /// When that list was read or heard; null when there is none. A list is
+  /// only replaced by a newer one.
+  recipesAt   DateTime?
   recipes     KnownRecipe[]
 
   @@unique([characterId, name])

@@ -4,6 +4,9 @@
 --   MankriksFluffersDB.guilds["Guild - Realm"].roster   every member, online or not
 --   MankriksFluffersDB.guilds["Guild - Realm"].bank     each bank tab you have opened
 --   MankriksFluffersDB.guilds["Guild - Realm"].raids    who came to each raid (Raid.lua)
+--   MankriksFluffersDB.guilds["Guild - Realm"].professions   every character's professions
+--   MankriksFluffersDB.guilds["Guild - Realm"].heard    recipes heard from OneForAll
+--                                                       (both in GuildProfessions.lua)
 -- and one record per character you play:
 --   MankriksFluffersDB.characters["Name - Realm"].professions   levels and recipes
 -- The game only writes SavedVariables on logout or /reload. After that the
@@ -219,10 +222,17 @@ local function scanRoster(force)
     guild.rosterAt = time()
     guild.rosterBy = playerName()
     lastScan = time()
+    -- Everyone's professions, while offline members are still showing.
+    local professions = shared.scanGuildProfessions and
+                            shared.scanGuildProfessions()
+    if shared.pruneHeard then shared.pruneHeard() end
     restoreOfflineSetting()
     if announce then
         announce = false
-        say("roster saved: " .. total .. " members.")
+        say("roster saved: " .. total .. " members" ..
+                (professions and
+                    (", " .. professions .. " profession entries") or "") ..
+                ".")
     end
 end
 
@@ -286,6 +296,7 @@ local PROFESSIONS = {
     ["Fishing"] = true, ["Herbalism"] = true, ["Leatherworking"] = true,
     ["Mining"] = true, ["Skinning"] = true, ["Tailoring"] = true
 }
+shared.PROFESSIONS = PROFESSIONS
 
 -- The record for the character being played.
 local function characterRecord()
@@ -610,6 +621,7 @@ local function status()
     local tabs = 0
     for _ in pairs(guild.bank and guild.bank.tabs or {}) do tabs = tabs + 1 end
     say(tabs .. " bank tab(s) saved. Open a tab at the guild bank to save it.")
+    if shared.guildProfessionStatus then shared.guildProfessionStatus(ago) end
     local character = characterRecord()
     local listed = {}
     for name, profession in pairs(character and character.professions or {}) do
@@ -634,10 +646,11 @@ for _, event in ipairs({
     "GUILDBANKBAGSLOTS_CHANGED", "SKILL_LINES_CHANGED", "TRADE_SKILL_SHOW",
     "TRADE_SKILL_UPDATE", "TRADE_SKILL_LIST_UPDATE",
     "TRADE_SKILL_DATA_SOURCE_CHANGED", "NEW_RECIPE_LEARNED", "CRAFT_SHOW",
-    "CRAFT_UPDATE", "GROUP_ROSTER_UPDATE", "RAID_ROSTER_UPDATE"
+    "CRAFT_UPDATE", "GROUP_ROSTER_UPDATE", "RAID_ROSTER_UPDATE",
+    "CHAT_MSG_ADDON"
 }) do pcall(frame.RegisterEvent, frame, event) end
 
-frame:SetScript("OnEvent", function(_, event, arg1)
+frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     if event == "ADDON_LOADED" then
         if arg1 ~= "MankriksFluffers" then return end
         MankriksFluffersDB = MankriksFluffersDB or {}
@@ -656,12 +669,18 @@ frame:SetScript("OnEvent", function(_, event, arg1)
         return
     elseif event == "PLAYER_ENTERING_WORLD" then
         if shared.afterSave then shared.afterSave() end
+        if shared.listen then shared.listen() end
         requestRoster()
         scanSkills()
     elseif event == "SKILL_LINES_CHANGED" then
         scanSkills()
     elseif event == "GUILD_ROSTER_UPDATE" then
         scanRoster(false)
+    elseif event == "CHAT_MSG_ADDON" then
+        -- prefix, message, channel, sender
+        if shared.addonMessage then
+            shared.addonMessage(arg1, arg2, arg3, arg4)
+        end
     elseif event == "GUILDBANKBAGSLOTS_CHANGED" then
         scanBankTab()
     elseif event == "GROUP_ROSTER_UPDATE" or event == "RAID_ROSTER_UPDATE" then

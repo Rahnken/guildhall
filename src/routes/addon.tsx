@@ -79,7 +79,7 @@ function Addon() {
   const { site } = Route.useRouteContext()
   const officer = site.viewer?.officer === true
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="mx-auto max-w-6xl space-y-4">
       <Card title={`The ${site.name} addon`}>
         <p className="text-sm text-stone-300">
           A small addon that reads your professions and recipes in game, so the
@@ -111,166 +111,178 @@ function Addon() {
         </div>
       </Card>
 
-      <Card title="Install it with CurseForge">
-        <p className="text-sm text-stone-300">
-          The easy way, and the one that keeps the addon up to date for you.
-        </p>
-        <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-stone-300">
-          <li>
-            Close the game. If you do not have the CurseForge app, get it from{' '}
-            <a
-              href="https://www.curseforge.com/download/app"
-              target="_blank"
-              rel="noreferrer"
-              className="text-sky-300 hover:underline"
-            >
-              curseforge.com
-            </a>{' '}
-            and let it find your World of Warcraft install.
-          </li>
-          <li>
-            Open{' '}
-            <a
-              href={ADDON_CURSEFORGE_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="text-sky-300 hover:underline"
-            >
-              the addon’s CurseForge page
-            </a>{' '}
-            and press Install. The addon is not in CurseForge’s search, so use
-            this link.
-          </li>
-          <li>
-            Start the game. On the character screen, press AddOns and make sure{' '}
-            <span className="text-stone-100">Mankrik’s Fluffers Guildhall</span>{' '}
-            is ticked. In game, typing{' '}
-            <code className={code}>{ADDON_COMMAND}</code> should answer in chat.
-          </li>
-        </ol>
-      </Card>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <div className="space-y-4">
+          <Card title="Install it with CurseForge">
+            <p className="text-sm text-stone-300">
+              The easy way, and the one that keeps the addon up to date for you.
+            </p>
+            <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-stone-300">
+              <li>
+                Close the game. If you do not have the CurseForge app, get it
+                from{' '}
+                <a
+                  href="https://www.curseforge.com/download/app"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-sky-300 hover:underline"
+                >
+                  curseforge.com
+                </a>{' '}
+                and let it find your World of Warcraft install.
+              </li>
+              <li>
+                Open{' '}
+                <a
+                  href={ADDON_CURSEFORGE_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-sky-300 hover:underline"
+                >
+                  the addon’s CurseForge page
+                </a>{' '}
+                and press Install. The addon is not in CurseForge’s search, so
+                use this link.
+              </li>
+              <li>
+                Start the game. On the character screen, press AddOns and make
+                sure{' '}
+                <span className="text-stone-100">
+                  Mankrik’s Fluffers Guildhall
+                </span>{' '}
+                is ticked. In game, typing{' '}
+                <code className={code}>{ADDON_COMMAND}</code> should answer in
+                chat.
+              </li>
+            </ol>
+          </Card>
 
-      <Card title="Or install it by hand">
-        <details>
-          <summary className="cursor-pointer text-sm text-sky-300 hover:underline">
-            Show the steps
-          </summary>
-          <ol className="mt-3 list-decimal space-y-3 pl-5 text-sm text-stone-300">
-            <li>
-              Close the game, then download the zip with the button above. You
-              get a file called <code className={code}>{ADDON_FOLDER}.zip</code>
-              .
-            </li>
-            <li>
-              Open your game’s AddOns folder:
-              <ul className="mt-2 space-y-2">
-                {FOLDERS.map((f) => (
-                  <li key={f.system}>
-                    <span className="font-medium text-stone-200">
-                      {f.system}:
-                    </span>{' '}
-                    <code className={`${code} break-all`}>{f.path}</code>
-                    <span className="block text-xs text-stone-500">
-                      {f.how}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <span className="mt-2 block text-xs text-stone-500">
-                Installed the game somewhere else? In the Battle.net app, click
-                the cog next to Play and choose “Show in Explorer” (or “Reveal
-                in Finder”), then open <code>_forever_</code>,{' '}
-                <code>Interface</code>, <code>AddOns</code>.
-              </span>
-            </li>
-            <li>
-              Unzip the download and move the{' '}
-              <code className={code}>{ADDON_FOLDER}</code> folder into AddOns.
-              The folder must sit directly inside AddOns, not inside another
-              folder.
-            </li>
-            <li>
-              Start the game and check the addon is ticked on the character
-              screen, as above.
-            </li>
-          </ol>
-        </details>
-      </Card>
+          <Card title="Or install it by hand">
+            <details>
+              <summary className="cursor-pointer text-sm text-sky-300 hover:underline">
+                Show the steps
+              </summary>
+              <ol className="mt-3 list-decimal space-y-3 pl-5 text-sm text-stone-300">
+                <li>
+                  Close the game, then download the zip with the button above.
+                  You get a file called{' '}
+                  <code className={code}>{ADDON_FOLDER}.zip</code>.
+                </li>
+                <li>
+                  Open your game’s AddOns folder:
+                  <ul className="mt-2 space-y-2">
+                    {FOLDERS.map((f) => (
+                      <li key={f.system}>
+                        <span className="font-medium text-stone-200">
+                          {f.system}:
+                        </span>{' '}
+                        <code className={`${code} break-all`}>{f.path}</code>
+                        <span className="block text-xs text-stone-500">
+                          {f.how}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <span className="mt-2 block text-xs text-stone-500">
+                    Installed the game somewhere else? In the Battle.net app,
+                    click the cog next to Play and choose “Show in Explorer” (or
+                    “Reveal in Finder”), then open <code>_forever_</code>,{' '}
+                    <code>Interface</code>, <code>AddOns</code>.
+                  </span>
+                </li>
+                <li>
+                  Unzip the download and move the{' '}
+                  <code className={code}>{ADDON_FOLDER}</code> folder into
+                  AddOns. The folder must sit directly inside AddOns, not inside
+                  another folder.
+                </li>
+                <li>
+                  Start the game and check the addon is ticked on the character
+                  screen, as above.
+                </li>
+              </ol>
+            </details>
+          </Card>
 
-      <Card title="Use it">
-        <ol className="list-decimal space-y-2 pl-5 text-sm text-stone-300">
-          <li>
-            Open each of your profession windows once on each character. A “Save
-            professions” button appears when there is something new: press it.
-            (It reloads your interface, which is how the game saves.)
-          </li>
-          <li>
-            On the{' '}
-            <Link to="/characters" className="text-sky-300 hover:underline">
-              My characters
-            </Link>{' '}
-            page (your name, top right), under “Your professions”, choose the
-            file the game saved:{' '}
-            <code className={`${code} break-all`}>
-              WTF/Account/&lt;your account&gt;/SavedVariables/{ADDON_FOLDER}
-              .lua
-            </code>{' '}
-            in the <code>_forever_</code> folder.
-          </li>
-          <li>
-            Do the same whenever you learn recipes or level a profession. The
-            button tells you when.
-          </li>
-        </ol>
-        {officer && (
-          <p className="mt-3 text-sm text-stone-400">
-            Officers: open the guild roster and the bank tabs too, and upload on
-            the{' '}
-            <Link to="/sync" className="text-sky-300 hover:underline">
-              Sync
-            </Link>{' '}
-            page instead, which sends everything in one go. On raid night,{' '}
-            <code className={code}>{ADDON_COMMAND} raid</code> takes the roster
-            from the Events page.
-          </p>
-        )}
-      </Card>
+          <Card title="Update it">
+            <p className="text-sm text-stone-300">
+              With CurseForge, press Update in the app when it offers one. By
+              hand, download the zip again and replace the{' '}
+              <code className={code}>{ADDON_FOLDER}</code> folder with the new
+              one. Either way, close the game first and start it again
+              afterwards: reloading the interface is not enough for a new
+              version. Nothing you saved is lost: that lives in a different
+              folder. The site tells you when an upload came from an old
+              version.
+            </p>
+            <p className="mt-2 text-xs text-stone-500">
+              A new version can take a little while to appear on CurseForge
+              after it is here.
+            </p>
+          </Card>
+        </div>
+        <div className="space-y-4">
+          <Card title="Use it">
+            <ol className="list-decimal space-y-2 pl-5 text-sm text-stone-300">
+              <li>
+                Open each of your profession windows once on each character. A
+                “Save professions” button appears when there is something new:
+                press it. (It reloads your interface, which is how the game
+                saves.)
+              </li>
+              <li>
+                On the{' '}
+                <Link to="/characters" className="text-sky-300 hover:underline">
+                  My characters
+                </Link>{' '}
+                page (your name, top right), under “Your professions”, choose
+                the file the game saved:{' '}
+                <code className={`${code} break-all`}>
+                  WTF/Account/&lt;your account&gt;/SavedVariables/{ADDON_FOLDER}
+                  .lua
+                </code>{' '}
+                in the <code>_forever_</code> folder.
+              </li>
+              <li>
+                Do the same whenever you learn recipes or level a profession.
+                The button tells you when.
+              </li>
+            </ol>
+            {officer && (
+              <p className="mt-3 text-sm text-stone-400">
+                Officers: open the guild roster and the bank tabs too, and
+                upload on the{' '}
+                <Link to="/sync" className="text-sky-300 hover:underline">
+                  Sync
+                </Link>{' '}
+                page instead, which sends everything in one go. On raid night,{' '}
+                <code className={code}>{ADDON_COMMAND} raid</code> takes the
+                roster from the Events page.
+              </p>
+            )}
+          </Card>
 
-      <Card title="Update it">
-        <p className="text-sm text-stone-300">
-          With CurseForge, press Update in the app when it offers one. By hand,
-          download the zip again and replace the{' '}
-          <code className={code}>{ADDON_FOLDER}</code> folder with the new one.
-          Either way, close the game first and start it again afterwards:
-          reloading the interface is not enough for a new version. Nothing you
-          saved is lost: that lives in a different folder. The site tells you
-          when an upload came from an old version.
-        </p>
-        <p className="mt-2 text-xs text-stone-500">
-          A new version can take a little while to appear on CurseForge after it
-          is here.
-        </p>
-      </Card>
-
-      <Card title="What’s new">
-        <ul className="space-y-3">
-          {ADDON_CHANGELOG.slice(0, RECENT).map((release) => (
-            <Release key={release.version} release={release} />
-          ))}
-        </ul>
-        {ADDON_CHANGELOG.length > RECENT && (
-          <details className="mt-3">
-            <summary className="cursor-pointer text-sm text-sky-300 hover:underline">
-              Earlier versions
-            </summary>
-            <ul className="mt-3 space-y-3">
-              {ADDON_CHANGELOG.slice(RECENT).map((release) => (
+          <Card title="What’s new">
+            <ul className="space-y-3">
+              {ADDON_CHANGELOG.slice(0, RECENT).map((release) => (
                 <Release key={release.version} release={release} />
               ))}
             </ul>
-          </details>
-        )}
-      </Card>
+            {ADDON_CHANGELOG.length > RECENT && (
+              <details className="mt-3">
+                <summary className="cursor-pointer text-sm text-sky-300 hover:underline">
+                  Earlier versions
+                </summary>
+                <ul className="mt-3 space-y-3">
+                  {ADDON_CHANGELOG.slice(RECENT).map((release) => (
+                    <Release key={release.version} release={release} />
+                  ))}
+                </ul>
+              </details>
+            )}
+          </Card>
+        </div>
+      </div>
     </div>
   )
 }

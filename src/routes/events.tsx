@@ -9,6 +9,9 @@ export const Route = createFileRoute('/events')({
   beforeLoad: ({ context }) => {
     if (!context.site.viewer) throw redirect({ to: '/' })
   },
+  // `?new=1` opens the new-event form: where `/event` in Discord points.
+  validateSearch: (search: Record<string, unknown>): { new?: 1 } =>
+    search.new === 1 || search.new === '1' ? { new: 1 } : {},
   loader: () => getEvents(),
   component: Events,
 })
@@ -16,7 +19,8 @@ export const Route = createFileRoute('/events')({
 function Events() {
   const { events, characters, officer, templates, channels } =
     Route.useLoaderData()
-  const [adding, setAdding] = useState(false)
+  const search = Route.useSearch()
+  const [adding, setAdding] = useState(officer && search.new === 1)
 
   return (
     <div className="space-y-4">

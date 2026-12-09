@@ -29,9 +29,9 @@ local log = shared.log
 -- shown and its headers are opened. In case another client takes a moment
 -- over it, a read that is short of what the headers say is tried again, on
 -- the game's own update events and once a second, for this long.
-local WAIT_SECONDS = 10
+local WAIT_SECONDS = 20
 
--- The read in progress: { done, deadline, opened, hidOffline }, or nil.
+-- The read in progress: { done, deadline, opened, hidOffline, began }, or nil.
 local waiting
 -- Why the last read was not saved, for /gh scan and /gh status.
 local problem
@@ -127,7 +127,9 @@ local function attempt(guild)
     end
     problem = nil
     log("Guild professions saved: " .. #members .. " entries in " ..
-            #listed .. " professions.")
+            #listed .. " professions" ..
+            (waiting and (", after waiting " .. (time() - waiting.began) ..
+                " seconds") or "") .. ".")
     guild.professions = {
         at = time(),
         by = shared.unitName("player"),
@@ -178,9 +180,26 @@ local function retry()
 end
 shared.retryGuildProfessions = retry
 
+-- Asks the server for the roster and the guild's professions again. Showing
+-- offline members changes what the client is willing to list, but the list
+-- it holds may only change when the server next answers, and the server
+-- answers a roster request at most every ten seconds.
+local function ask()
+    if shared.requestRoster then shared.requestRoster() end
+    if type(QueryGuildRecipes) == "function" then pcall(QueryGuildRecipes) end
+end
+
 local function tick()
     retry()
-    if waiting then C_Timer.After(1, tick) end
+    if not waiting then return end
+    local waited = time() - waiting.began
+    if waited > 0 and waited % 6 == 0 then
+        log("Guild professions: still short after " .. waited ..
+                " seconds (" .. tostring(problem) .. ", " ..
+                (GetNumGuildTradeSkill() or 0) .. " rows); asking the server again.")
+        ask()
+    end
+    C_Timer.After(1, tick)
 end
 
 -- Saves every guild character's professions, showing offline members for
@@ -205,15 +224,18 @@ function shared.scanGuildProfessions(done)
         return done(saved, problem)
     end
     log("Guild professions: the game's list is short (" .. tostring(problem) ..
-            "). Waiting up to " .. WAIT_SECONDS .. " seconds for the rest.")
+            ", " .. (GetNumGuildTradeSkill() or 0) .. " rows). Offline members " ..
+            (hidOffline and "were hidden; now showing them" or
+                "were already showing") .. ". Waiting up to " .. WAIT_SECONDS ..
+            " seconds for the rest.")
     waiting = {
         done = done,
         deadline = time() + WAIT_SECONDS,
+        began = time(),
         opened = opened,
         hidOffline = hidOffline
     }
-    -- Asks the game for the list afresh, where the client has the call.
-    if type(QueryGuildRecipes) == "function" then pcall(QueryGuildRecipes) end
+    ask()
     C_Timer.After(1, tick)
 end
 

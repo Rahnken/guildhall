@@ -206,6 +206,8 @@ local function readRoster()
     return members, total
 end
 
+shared.requestRoster = requestRoster
+
 local function restoreOfflineSetting()
     if forcedOffline then
         forcedOffline = false

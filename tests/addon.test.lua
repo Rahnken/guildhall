@@ -199,8 +199,8 @@ runTimers(); assert(#timers == 0, "the timer stops once the read has ended")
 tradeLag = true; g.professions.at = 1
 now = now + 400; fire("GUILD_ROSTER_UPDATE"); fire("GUILD_ROSTER_UPDATE")
 runTimers(); assert(showOffline == true and #timers == 1, "looks again once a second")
-now = now + 11; runTimers()
-assert(g.professions.at == 1 and showOffline == false and #timers == 1 and GetNumGuildTradeSkill() == 3, "gives up after ten seconds, with one timer left: a later try")
+now = now + 21; runTimers()
+assert(g.professions.at == 1 and showOffline == false and #timers == 1 and GetNumGuildTradeSkill() == 3, "gives up after twenty seconds, with one timer left: a later try")
 -- That later try saves it once the game has the whole list.
 tradeLag = false; now = now + 30; runTimers()
 assert(g.professions.at == now and showOffline == false and #timers == 0, "tried again later, and saved")
@@ -459,7 +459,7 @@ local said = table.concat(chat, " | "); assert(said:find("a guildmate has versio
 C_Timer = nil
 -- What happened this session is kept for the window, newest last.
 local did = {}; for _, line in ipairs(S.activity) do did[#did + 1] = line.text end; did = table.concat(did, " | ")
-for _, expected in ipairs({ "Roster saved: ", "Guild professions saved: 3 entries in 2 professions.", "Waiting up to 10 seconds", "Trying again in 30 seconds", "OneForAll: heard Hamuul's Alchemy, 3 recipes.", "Sharing: telling the guild about Alchemy, Cooking.", "Sharing: asking Hamuul for the Alchemy list (3 recipes).", "Sharing: saved Hamuul's Alchemy 300, 3 recipes.", "the game is throttling", "in combat, holding", "Cairne is online with the addon (version 10.0.1)" }) do
+for _, expected in ipairs({ "Roster saved: ", "Guild professions saved: 3 entries in 2 professions", "Waiting up to 20 seconds", "Trying again in 30 seconds", "OneForAll: heard Hamuul's Alchemy, 3 recipes.", "Sharing: telling the guild about Alchemy, Cooking.", "Sharing: asking Hamuul for the Alchemy list (3 recipes).", "Sharing: saved Hamuul's Alchemy 300, 3 recipes.", "the game is throttling", "in combat, holding", "Cairne is online with the addon (version 10.0.1)" }) do
   assert(did:find(expected, 1, true), "activity mentions: " .. expected)
 end
 assert(#S.activity <= 200 and type(S.statusText()[1]) == "string", "a bounded log, and the status as lines")

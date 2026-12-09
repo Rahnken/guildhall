@@ -50,16 +50,17 @@ model Character {
   @@index([memberId])
 }
 
-/// A profession a character has. That they have it, and the level, come
-/// from the game's guild profession list (read by any uploader's addon) or
-/// from the character's own addon file, whichever is newer. The recipes come
-/// from that file, or from what OneForAll sent to the guild.
+/// A profession a character has. That they have it comes from the game's
+/// guild profession list (read by any uploader's addon) or from the
+/// character's own addon file, whichever is newer. The level comes from that
+/// file: the Forever client's guild list reports every level as 1. The
+/// recipes come from that file, or from what OneForAll sent to the guild.
 model Profession {
   id          Int           @id @default(autoincrement())
   characterId Int
   character   Character     @relation(fields: [characterId], references: [id], onDelete: Cascade)
   name        String
-  /// 0 when only a recipe list has been heard and no level is known yet.
+  /// 0 when not known: only the guild list or a heard recipe list names it.
   skill       Int
   /// 0 when not known: the guild profession list does not give it.
   maxSkill    Int

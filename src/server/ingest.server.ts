@@ -148,10 +148,10 @@ export async function ingest(
       out.raidsRecorded++
     }
 
-    // The game's guild profession list: who has what, and at what level.
-    // It is the whole guild at once, so within the professions it covers a
-    // character it does not name has dropped that profession. A fact with a
-    // newer date (a character's own upload since) is left alone.
+    // The game's guild profession list: who has what. It is the whole guild
+    // at once, so within the professions it covers a character it does not
+    // name has dropped that profession. A fact with a newer date (a
+    // character's own upload since) is left alone.
     const scan = snapshot.professions
     const scanAt = scan && new Date(scan.capturedAt * 1000)
     const scanIsNewer =
@@ -161,6 +161,10 @@ export async function ingest(
         (c) => [c.name, c.id],
       ),
     )
+    // The Forever client reports every level in that list as 1, whatever it
+    // really is. A list like that says who has a profession and nothing
+    // about levels: it must not replace a real level with 1.
+    const levelsKnown = scan?.members.some((m) => m.skill > 1) ?? false
     if (scan && scanAt && scanIsNewer) {
       const held = await tx.profession.findMany()
       const heldBy = new Map(
@@ -178,14 +182,16 @@ export async function ingest(
             data: {
               characterId,
               name: member.profession,
-              skill: member.skill,
+              // 0 is "not known".
+              skill: levelsKnown ? member.skill : 0,
               maxSkill: 0,
               scannedAt: scanAt,
             },
           })
           out.professionsUpdated++
         } else if (
-          // A level of 0 is a placeholder from a heard recipe list.
+          levelsKnown &&
+          // A level of 0 is a placeholder: no level is known yet.
           (known.scannedAt < scanAt || known.skill === 0) &&
           known.skill !== member.skill
         ) {

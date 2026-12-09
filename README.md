@@ -56,13 +56,13 @@ The Crafting page answers "who can make this?". It lists every recipe by profess
 
 **Where "who knows it" comes from.** Three places, and only the third needs the member to do anything:
 
-- **The game's guild profession list.** The addon of whoever uploads the roster reads every guild character's professions and levels from the game, online or not. It has no recipes.
+- **The game's guild profession list.** The addon of whoever uploads the roster reads every guild character's professions from the game, online or not. It has no recipes, and in the Forever client no levels either: it reports every level as 1, so the site records those as not known and never lets them replace a real level.
 - **OneForAll.** Guild members who use the [OneForAll](https://www.curseforge.com/wow/addons/oneforall) addon already send the recipes they know to the guild; the uploader's addon records what it hears while they are both online.
 - **A member's own file.** The companion addon saves each character's professions when they log in, and the recipes of a profession when its window is opened. Any member can then upload their own `MankriksFluffers.lua` on the Crafting page; `npm run sync` sends it too.
 
 A recipe shows two lists: who is known to have it, and who "may be able to": characters with the profession at the recipe's level or above whose recipes the site has not seen. A recipe that is bought or found is not learned by reaching the level, so the second list is who to ask.
 
-Each fact keeps its date and the newest wins. The level comes from the guild list or the member's file. The recipes come from the member's file or from OneForAll, and a list from OneForAll only replaces one that was read before it was heard. Within the professions the guild list covers, a character it does not name has dropped that profession. Neither the guild list nor OneForAll claims a character for anyone.
+Each fact keeps its date and the newest wins. The level comes from the member's file (the guild list would supply it only in a client that reports real levels). The recipes come from the member's file or from OneForAll, and a list from OneForAll only replaces one that was read before it was heard. Within the professions the guild list covers, a character it does not name has dropped that profession. Neither the guild list nor OneForAll claims a character for anyone.
 
 Rules for a member's own file:
 

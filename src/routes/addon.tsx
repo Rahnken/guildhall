@@ -2,7 +2,7 @@ import { Link, createFileRoute } from '@tanstack/react-router'
 
 import { Card } from '../components/ui'
 import { ADDON_CHANGELOG } from '../lib/addonChangelog'
-import { ADDON_VERSION } from '../lib/addonVersion'
+import { ADDON_NAME, ADDON_VERSION } from '../lib/addonVersion'
 import type { AddonRelease } from '../lib/addonChangelog'
 import {
   ADDON_COMMAND,
@@ -146,11 +146,8 @@ function Addon() {
               </li>
               <li>
                 Start the game. On the character screen, press AddOns and make
-                sure{' '}
-                <span className="text-stone-100">
-                  Mankrik’s Fluffers Guildhall
-                </span>{' '}
-                is ticked. In game, typing{' '}
+                sure <span className="text-stone-100">{ADDON_NAME}</span> is
+                ticked. In game, typing{' '}
                 <code className={code}>{ADDON_COMMAND}</code> should answer in
                 chat.
               </li>

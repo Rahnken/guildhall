@@ -143,7 +143,9 @@ After any change to `prisma/schema.prisma`, run `npm run db:migrate -- --name <c
 
 ## The addon
 
-The addon is called **Mankrik's Fluffers Guildhall** in game: the folder is `MankriksFluffers` and its commands are `/gh` and `/fluffers`. It was plain Guildhall until another addon turned out to have that name, which is why the folder and saved file are named after the guild; `/fluffers` is there in case that addon is installed too and takes `/gh`; a `Guildhall.lua` saved by the old version is still read by the scripts and upload pages.
+The addon is called **Guildhall Companion** in game; that name is the `## Title` line of `addon/MankriksFluffers/MankriksFluffers.toc`, and the addon's windows, the site's pages and the CurseForge release all read it from there, so that line is the one place to change it. Its folder is `MankriksFluffers` and its saved file `MankriksFluffers.lua`, the names it had while it was called after the guild; they are kept so nobody who has it installed loses what is saved or has to install it again. Its command is `/gh`, with `/fluffers` in case another addon takes `/gh`. A `Guildhall.lua` saved by the first version is still read by the scripts and upload pages.
+
+**If the guild's name changes in game.** Nothing has to be done by hand. The addon keys what it saves by the guild's name, so the first full roster it reads under a new name is compared with the one saved under the old: when at least half of the old members are in it, everything saved (bank tabs, raid attendance, the loaded roster, loot, professions heard from guildmates) moves to the new name. The site does the same with an upload: one under another name is taken as the guild renamed when its roster is newer than the one held and still has at least half of the members held, and is refused otherwise, as an alt's other guild always was. The site's public name follows unless officers had set their own on the Settings page. If an upload is refused all the same ("This site is for …"), an officer types the new name under **Guild name in game** on the Settings page; it can be set there ahead of the rename too, and uploads under the old name go on being taken until the game changes.
 
 `addon/MankriksFluffers` records these:
 
@@ -152,6 +154,22 @@ The addon is called **Mankrik's Fluffers Guildhall** in game: the folder is `Man
 - **Professions**: the levels of the character you are playing, at login, and the recipes of each profession window you open.
 - **The guild's professions**: every character's professions and levels, read with the roster from the game's own list.
 - **Recipes from OneForAll**: what guild members with that addon send to the guild while you are online. The addon only listens to OneForAll; it never sends on its prefix.
+
+- **Loot**: what the master looter handed out with `/gh loot`, and to whom. The website does not read this yet.
+
+**Loot.** `/gh loot` is master loot run like Need and Greed (`addon/MankriksFluffers/Loot.lua`). When the master looter opens a corpse, their copy lists the items at or above the loot threshold and sends the list to the raid's other copies, which open the same window. Items are rolled for one at a time, because a roll in chat does not say what it is for:
+
+- The looter picks an item and presses Roll. The raid is told and a countdown starts (30 seconds, changed in the window or with `/gh loot time`). Each raider presses Main spec, Off spec, Vendor or Pass; a press does a real `/roll` (100, 99 or 98) that everyone sees, and someone without the addon types the same.
+- Main spec beats off spec beats vendor, then the higher roll; a first roll is the one that counts. Rolling ends when the time is up or everyone in the raid has answered. The rolls are listed in raid chat, a tie for first is rolled again by those tied, and the winner is named.
+- The looter presses Give to hand the item to the winner, clicks another roller first to pick them, or presses Keep. `/gh loot give <player>` hands it to anyone at the kill.
+- A hard reserve (`/gh loot reserve <item> = <player>`, or `= guild`) is not rolled for: one for a player goes to them, one for the guild is the looter's to keep or hand on. Reserves are in game only for now.
+- A profession recipe is not rolled for either: the looter sees who in the raid has the profession, from what the addon has saved about the guild, and whether they know it, and picks. "Vendor" puts anything nobody needs to a vendor roll.
+- Every copy shows a Winners panel, which folds away. `/gh loot report` shows the night's loot in a box to copy into Discord, and `/gh loot report raid` or `guild` says it in chat.
+- `/gh loot demo` is for trying it alone: five made-up drops, one of each kind, and six made-up raiders who roll or pass when an item is put up. Nothing is said or sent to anyone and nothing handed out is kept. The same command ends it.
+
+**The window.** The addon has one window with a tab for each part: Raid, Professions and Loot (`addon/MankriksFluffers/Tabs.lua`). A part adds its tab with `shared.tabs.add` when its file loads, and its panel is built the first time the tab is opened, so a new part is a new file and one call. `addon/MankriksFluffers/Style.lua` holds the look they share: dark rounded panels with a thin gold edge, gold headings, dark buttons. It follows OneForAll's look. The rounded shapes are four small pictures drawn by `npm run addon:art`.
+
+Only the master looter's messages are listened to, and only they can start rolls and hand out. Soft reserves, reserves set on the website and loot history on the website are not built yet.
 
 **Giving it to members.** The site serves the addon as `/MankriksFluffers.zip`, packed from `addon/MankriksFluffers` on every build (`scripts/zip-addon.mjs`), and the Crafting page links to it with install steps. Members unzip it into `Interface/AddOns` and restart the game. A new version reaches them when they download it again, so tell them when one matters. The `/addon` page leads with the CurseForge link (`ADDON_CURSEFORGE_URL` in `src/lib/wow/addon.ts`; the project is unlisted there, so that link is how members find it), with the zip and by-hand steps for Windows and Mac as the second option; it is open to anyone with the link, so it can be posted in Discord, and `/addon` in Discord replies with that link. The addon writes its version into the saved file, and both upload pages say when a file came from an older version than the one the site serves. Bump `## Version` in the `.toc` whenever the addon changes, or nobody is told.
 

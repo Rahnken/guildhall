@@ -2,6 +2,7 @@ import { Link, useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 
 import { craftingFromSavedVariables } from '../lib/crafting'
+import { ADDON_NAME } from '../lib/addonVersion'
 import { when } from '../lib/format'
 import { savedAddonVersion } from '../lib/wow/addon'
 import { uploadCrafting } from '../server/crafting.functions'
@@ -81,8 +82,8 @@ export function MyProfessions({
         </div>
       )}
       <p className="mb-2 text-sm text-stone-300">
-        The Mankrik’s Fluffers Guildhall addon reads what your characters can
-        make, so nobody has to type it in:
+        The {ADDON_NAME} addon reads what your characters can make, so nobody
+        has to type it in:
       </p>
       <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm text-stone-300">
         <li>

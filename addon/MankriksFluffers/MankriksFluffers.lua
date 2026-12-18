@@ -1,10 +1,15 @@
--- Mankrik's Fluffers Guildhall: records guild data for the guild's website.
+-- Guildhall Companion: records guild data for the guild's website.
+--
+-- The folder, the saved file and its table keep the name the addon had when
+-- it was called after the guild (MankriksFluffers), so nobody who has it
+-- installed loses what is saved. Players see "Guildhall Companion".
 --
 -- Writes to SavedVariables, one record per guild this account is in:
 --   MankriksFluffersDB.guilds["Guild - Realm"].roster   every member, online or not
 --   MankriksFluffersDB.guilds["Guild - Realm"].bank     each bank tab you have opened
 --   MankriksFluffersDB.guilds["Guild - Realm"].raids    who came to each raid (Raid.lua)
 --   MankriksFluffersDB.guilds["Guild - Realm"].professions   every character's professions
+--   MankriksFluffersDB.guilds["Guild - Realm"].loot     reserves and who was given what (Loot.lua)
 --   MankriksFluffersDB.guilds["Guild - Realm"].heard    professions heard from guildmates
 --                                         (GuildProfessions.lua and Share.lua)
 -- and one record per character you play:
@@ -21,7 +26,7 @@
 -- saveIcons in it.
 local _, shared = ...
 
-local PREFIX = "|cff7dd3fcFluffers|r: "
+local PREFIX = "|cff7dd3fcGuildhall|r: "
 -- The roster event fires constantly in a busy guild; one capture every few
 -- minutes is plenty.
 local SCAN_EVERY = 300
@@ -138,6 +143,51 @@ local function guildRecord()
     return guild
 end
 
+-- A guild can be made to change its name. The game then reports the new
+-- one, and a new record starts under it while everything saved (bank tabs,
+-- raid attendance, the loaded roster, what was heard from guildmates, loot)
+-- sits under the old one. The two are the same guild when a record with its
+-- first full roster holds at least half of the members an older record on
+-- this realm had; a character who moved to another guild shares almost
+-- nobody. The older record's contents move into the new one, which notes
+-- the names the guild had before. Returns the old name, or nil.
+local function adoptRenamed(guild, members)
+    if guild.rosterAt then return nil end
+    local here = {}
+    for _, member in ipairs(members) do here[member.name:lower()] = true end
+    local oldKey, old
+    for key, other in pairs(db.guilds) do
+        local was = other.roster
+        if other ~= guild and type(was) == "table" and #was > 0 and
+            (other.realm == guild.realm or other.realm == "" or guild.realm ==
+                "") then
+            local same = 0
+            for _, member in ipairs(was) do
+                if type(member.name) == "string" and here[member.name:lower()] then
+                    same = same + 1
+                end
+            end
+            if same * 2 >= #was and
+                (not old or (other.rosterAt or 0) > (old.rosterAt or 0)) then
+                oldKey, old = key, other
+            end
+        end
+    end
+    if not old then return nil end
+    local emptyBank = true
+    for _ in pairs(guild.bank and guild.bank.tabs or {}) do emptyBank = false end
+    for field, value in pairs(old) do
+        if field ~= "name" and field ~= "realm" and field ~= "formerly" and
+            (guild[field] == nil or (field == "bank" and emptyBank)) then
+            guild[field] = value
+        end
+    end
+    guild.formerly = old.formerly or {}
+    guild.formerly[#guild.formerly + 1] = old.name
+    db.guilds[oldKey] = nil
+    return old.name
+end
+
 -- Calls a client function that may not exist or may fail; nil either way.
 local function try(fn, ...)
     if type(fn) ~= "function" then return nil end
@@ -163,6 +213,23 @@ function shared.log(text)
     if shared.activityChanged then shared.activityChanged() end
 end
 local log = shared.log
+
+-- The addon's name as players see it: the Title in the .toc, without its
+-- colour codes, so that file is the one place to change it.
+local title
+function shared.title()
+    if not title then
+        local metadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or
+                             GetAddOnMetadata
+        local written = try(metadata, "MankriksFluffers", "Title")
+        if type(written) == "string" then
+            written = written:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        end
+        title = (type(written) == "string" and written ~= "") and written or
+                    "Guildhall Companion"
+    end
+    return title
+end
 
 -- What Raid.lua needs from here.
 shared.say, shared.shortName, shared.unitName = say, shortName, unitName
@@ -250,6 +317,17 @@ local function scanRoster(force)
             requestRoster()
         end
         return
+    end
+
+    -- The first full roster under a new guild name: bring along what was
+    -- saved under the old one before anything is written over it.
+    local was = adoptRenamed(guild, members)
+    if was then
+        log("The guild was " .. was .. " and is now " .. guild.name ..
+                ": what was saved is kept.")
+        say("the guild is now called " .. guild.name .. " (it was " .. was ..
+                "). Everything saved under the old name has been kept.")
+        if shared.raid then shared.raid.refresh() end
     end
 
     guild.roster = members
@@ -648,6 +726,12 @@ end
 
 local statusLines
 
+-- A heading in what /gh status gathers: a line that starts "## ". The
+-- window sets these apart; chat leaves them out.
+local function section(title)
+    if gathered then gathered[#gathered + 1] = "## " .. title end
+end
+
 -- What /gh status says, as lines. Window.lua shows them; without it, or
 -- with "/gh status chat", they go to chat.
 local function statusText()
@@ -662,7 +746,9 @@ shared.statusText = statusText
 
 local function status(inChat)
     if not inChat and shared.showWindow and shared.showWindow() then return end
-    for _, line in ipairs(statusText()) do say(line) end
+    for _, line in ipairs(statusText()) do
+        if line:sub(1, 3) ~= "## " then say(line) end
+    end
 end
 
 statusLines = function()
@@ -671,19 +757,27 @@ statusLines = function()
         say("this character is not in a guild.")
         return
     end
+    section("Guild")
     local tabard = tabardColors()
-    if tabard then
-        guild.tabard = tabard
-        say("tabard colours: background " .. tabard.background .. ", border " ..
-                tabard.border .. ", emblem " .. tabard.emblem .. ".")
-    end
+    if tabard then guild.tabard = tabard end
     say(guild.name .. ": roster saved " .. ago(guild.rosterAt) ..
             (guild.total and (" (" .. guild.total .. " members)") or "") .. ".")
     local tabs = 0
     for _ in pairs(guild.bank and guild.bank.tabs or {}) do tabs = tabs + 1 end
     say(tabs .. " bank tab(s) saved. Open a tab at the guild bank to save it.")
-    if shared.guildProfessionStatus then shared.guildProfessionStatus(ago) end
-    if shared.shareStatus then shared.shareStatus() end
+    if tabard then
+        say("tabard colours: background " .. tabard.background .. ", border " ..
+                tabard.border .. ", emblem " .. tabard.emblem .. ".")
+    end
+    if shared.guildProfessionStatus then
+        section("Professions in the guild")
+        shared.guildProfessionStatus(ago)
+    end
+    if shared.shareStatus then
+        section("Sharing with guildmates")
+        shared.shareStatus()
+    end
+    section("This character")
     local character = characterRecord()
     local listed = {}
     for name, profession in pairs(character and character.professions or {}) do
@@ -696,6 +790,7 @@ statusLines = function()
     say(#listed > 0 and (table.concat(listed, ", ") ..
             ". Open a profession to save its recipes.") or
             "no professions saved for this character yet.")
+    section("Saving")
     say("This client: " .. clientSupport() .. ". Last window: " .. lastWindow ..
             ".")
     say("/reload or log out, then sync, to send this to the website.")
@@ -709,7 +804,8 @@ for _, event in ipairs({
     "TRADE_SKILL_UPDATE", "TRADE_SKILL_LIST_UPDATE",
     "TRADE_SKILL_DATA_SOURCE_CHANGED", "NEW_RECIPE_LEARNED", "CRAFT_SHOW",
     "CRAFT_UPDATE", "GROUP_ROSTER_UPDATE", "RAID_ROSTER_UPDATE",
-    "CHAT_MSG_ADDON", "GUILD_TRADESKILL_UPDATE"
+    "CHAT_MSG_ADDON", "GUILD_TRADESKILL_UPDATE", "LOOT_OPENED", "LOOT_CLOSED",
+    "LOOT_SLOT_CLEARED", "CHAT_MSG_SYSTEM"
 }) do pcall(frame.RegisterEvent, frame, event) end
 
 frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
@@ -754,6 +850,15 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             shared.raid.seen()
             shared.raid.refresh()
         end
+    elseif event == "LOOT_OPENED" then
+        if shared.loot then shared.loot.opened() end
+    elseif event == "LOOT_CLOSED" then
+        if shared.loot then shared.loot.closed() end
+    elseif event == "LOOT_SLOT_CLEARED" then
+        if shared.loot then shared.loot.cleared(arg1) end
+    elseif event == "CHAT_MSG_SYSTEM" then
+        -- Rolls arrive as system messages.
+        if shared.loot then shared.loot.heard(arg1) end
     else
         -- Every other event is a profession window opening or changing.
         scanWindowsSoon()
@@ -809,6 +914,11 @@ SlashCmdList["MANKRIKSFLUFFERS"] = function(msg)
         if shared.raid then
             shared.raid.command((msg or ""):match("^%s*%S+%s*(.*)$"))
         end
+    elseif command == "loot" then
+        -- Capitals kept here too: item and player names.
+        if shared.loot then
+            shared.loot.command((msg or ""):match("^%s*%S+%s*(.*)$"))
+        end
     elseif command == "" or command == "status" then
         status((msg or ""):lower():find("chat", 1, true) ~= nil)
     else
@@ -818,6 +928,7 @@ SlashCmdList["MANKRIKSFLUFFERS"] = function(msg)
                 "/gh who <recipe> finds a guildmate who can make it; " ..
                 "/gh share off stops telling the guild your professions; " ..
                 "/gh raid takes a raid roster from the website; " ..
+                "/gh loot opens the loot window for the master looter; " ..
                 "/gh button turns the save button off or on.")
     end
 end

@@ -1,4 +1,28 @@
-# Mankrik's Fluffers Guildhall: what changed
+# Guildhall Companion: what changed
+
+## 0.10.2 - 2026-12-18
+
+- One window with a tab for each part of the addon: Raid, Professions and Loot. `/gh`, `/gh raid` and `/gh loot` open it on their tab, and the loot tab still opens by itself when the master looter's drops arrive.
+- The Professions tab sets out what is saved under headings (the guild, professions in the guild, sharing, this character, saving) in place of one block of text.
+- Bigger text throughout, rounded corners on windows and buttons, and the addon's icon beside its name.
+
+## 0.10.1 - 2026-12-18
+
+- A new look for every window and the save button: dark panels with a gold edge, gold headings and flat buttons, in the manner of OneForAll.
+- The loot window shows each drop's icon, with the game's tooltip on hover and shift-click to link it. A bar counts the roll down, rollers are in their class colour, and the best roll so far is marked.
+
+## 0.10.0 - 2026-12-18
+
+- Master loot that works like Need and Greed (`/gh loot`). When the master looter opens a corpse, everyone in the raid with the addon gets a window listing what dropped.
+- Items are rolled for one at a time. The looter picks an item and presses Roll; a countdown starts and you press Main spec, Off spec, Vendor or Pass. A press makes your game do a real roll that everyone sees. Without the addon, type it: `/roll 100` main spec, `/roll 99` off spec, `/roll 98` to take it to sell.
+- Main spec beats off spec beats vendor, then the higher roll wins. A first roll is the one that counts. A tie for first is rolled again by those tied. The full list of rolls goes to raid chat, and the window has a Winners panel showing who won what and how, which you can fold away.
+- The looter presses Give to hand the item to the winner, or clicks another roller first. Keep takes it themselves. The countdown is 30 seconds and can be changed in the window. Rolling ends early when everyone has answered.
+- Hard reserves: `/gh loot reserve <item> = <player>` before the raid, or `= guild` for the guild. A reserved item is not rolled for. `/gh loot reserves post` tells the raid what is reserved.
+- A profession recipe is not rolled for: the looter is shown who in the raid has the profession and whether they already know it, and picks. "Vendor" puts anything nobody needs to a vendor roll.
+- Who got what is saved. `/gh loot report` shows the night's loot in a box to copy into Discord; `/gh loot report raid` or `guild` says it in chat.
+- `/gh loot demo` tries all of it alone: made-up drops and made-up raiders who roll when you put an item up. Nothing is sent to anyone and nothing is kept.
+- If the guild's name changes, everything saved under the old name (bank tabs, raid attendance, the loaded roster, loot, professions heard from guildmates) moves to the new one the first time the roster is read.
+- The addon is now called Guildhall Companion in game. Nothing needs reinstalling: the folder and the saved file keep their names.
 
 ## 0.9.0 - 2026-12-10
 

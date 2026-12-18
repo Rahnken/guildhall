@@ -2,10 +2,11 @@
  * The companion addon's names, in one place: its folder, the file the game
  * saves for it, and the table inside that file.
  *
- * The addon was plain Guildhall until it became Mankrik's Fluffers Guildhall,
- * with a folder and saved file named after the guild, to avoid another addon
- * called Guildhall. A file saved by the old one is still read, so nothing a
- * member captured before the rename is lost.
+ * The addon was plain Guildhall, then Mankrik's Fluffers Guildhall with a
+ * folder and saved file named after the guild, to avoid another addon called
+ * Guildhall. Players now see it as Guildhall Companion; the folder and saved
+ * file keep the guild's old name so nothing a member captured is lost. A file
+ * saved by the first one is still read too.
  */
 import { parseSavedVariables } from './luaTable'
 

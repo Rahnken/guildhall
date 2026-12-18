@@ -20,18 +20,23 @@ import {
   saveRaidSettings,
   saveRaidTemplate,
 } from '../server/events.functions'
-import { saveSettings } from '../server/guild.functions'
+import {
+  getGameName,
+  saveGameName,
+  saveSettings,
+} from '../server/guild.functions'
 
 export const Route = createFileRoute('/settings')({
   beforeLoad: ({ context }) => {
     if (!context.site.viewer?.officer) throw redirect({ to: '/' })
   },
   loader: async () => {
-    const [templates, raids] = await Promise.all([
+    const [templates, raids, gameName] = await Promise.all([
       getRaidTemplates(),
       getRaidSettings(),
+      getGameName(),
     ])
-    return { templates, raids }
+    return { templates, raids, gameName }
   },
   component: Settings,
 })
@@ -189,10 +194,63 @@ function Settings() {
         </form>
       </Card>
       <div className="space-y-4">
+        <NameInGame />
         <RaidsInDiscord />
         <RaidTemplates />
       </div>
     </div>
+  )
+}
+
+/** The guild's name in game: uploads from any other guild are refused. */
+function NameInGame() {
+  const { gameName } = Route.useLoaderData()
+  const router = useRouter()
+  const { busy, error, run } = useAction()
+  const [name, setName] = useState(gameName)
+  const [saved, setSaved] = useState(false)
+  return (
+    <Card title="Guild name in game">
+      <p className="mb-4 text-sm text-stone-400">
+        The addon’s uploads are only taken from the guild with this name,
+        spelled exactly as it is in game. When the guild is renamed the site
+        notices from the next roster upload and changes this by itself; set it
+        here if an upload is refused for coming from the wrong guild.
+      </p>
+      <form
+        className="flex flex-wrap items-center gap-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void run(async () => {
+            await saveGameName({ data: { name } })
+            await router.invalidate()
+            setSaved(true)
+          })
+        }}
+      >
+        <Input
+          aria-label="Guild name in game"
+          value={name}
+          maxLength={60}
+          placeholder={
+            gameName ? undefined : 'Not known until the first upload'
+          }
+          onChange={(e) => {
+            setName(e.target.value)
+            setSaved(false)
+          }}
+          className="w-64"
+        />
+        <Button
+          type="submit"
+          disabled={busy || !name.trim() || name.trim() === gameName}
+        >
+          {busy ? 'Saving…' : 'Save'}
+        </Button>
+        {saved && <span className="text-sm text-emerald-300">Saved.</span>}
+      </form>
+      <ErrorText error={error} />
+    </Card>
   )
 }
 

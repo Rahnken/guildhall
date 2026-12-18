@@ -72,6 +72,45 @@ export const saveSettings = createServerFn({ method: 'POST' })
     })
   })
 
+/** The guild's name in game, which uploads are checked against; '' before the first upload. */
+export const getGameName = createServerFn({ method: 'GET' }).handler(
+  async () => {
+    requireOfficer()
+    const guild = await prisma.guild.findUnique({ where: { id: 1 } })
+    return guild?.name ?? ''
+  },
+)
+
+/**
+ * Sets the guild's name in game by hand, for a rename the site did not
+ * notice by itself (ingest.server.ts). The public name follows unless
+ * officers had written their own.
+ */
+export const saveGameName = createServerFn({ method: 'POST' })
+  .validator((data: unknown) => {
+    const input = (data ?? {}) as Record<string, unknown>
+    const name = typeof input.name === 'string' ? input.name.trim() : ''
+    if (!name) throw new Error('Type the guild’s name as it is in game.')
+    if (name.length > 60) throw new Error('Keep the name under 60 characters.')
+    return { name }
+  })
+  .handler(async ({ data }) => {
+    requireOfficer()
+    await prisma.$transaction(async (tx) => {
+      const guild = await tx.guild.findUnique({ where: { id: 1 } })
+      if (guild && guild.name !== data.name)
+        await tx.siteSettings.updateMany({
+          where: { id: 1, name: guild.name },
+          data: { name: data.name },
+        })
+      await tx.guild.upsert({
+        where: { id: 1 },
+        create: { id: 1, name: data.name, realm: '' },
+        update: { name: data.name },
+      })
+    })
+  })
+
 export const getOverview = createServerFn({ method: 'GET' }).handler(
   async () => {
     const viewer = requireMember()

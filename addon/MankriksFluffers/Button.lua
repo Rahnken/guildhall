@@ -89,7 +89,7 @@ local function build()
     b:SetScript("OnEnter", function(self)
         if not GameTooltip then return end
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:AddLine("Guildhall Companion")
+        GameTooltip:AddLine(shared.title())
         for _, line in ipairs(describe()) do
             GameTooltip:AddLine(line, 1, 1, 1)
         end

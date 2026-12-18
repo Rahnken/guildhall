@@ -124,3 +124,14 @@ test('a public name officers wrote themselves is left alone', async () => {
   assert.equal(await guildName(), 'Third Name')
   assert.equal(await siteName(), 'The Fine Folk')
 })
+
+test('a name set by hand ahead of the rename still takes uploads under the old one', async () => {
+  // What saveGameName does on the Settings page.
+  await prisma.guild.update({ where: { id: 1 }, data: { name: 'Chosen Name' } })
+  const early = await upload('Third Name', T0 + 5 * DAY, ['Hamuul', 'Jaina'])
+  assert.equal(early.roster, 'updated', 'the game has not changed yet')
+  assert.equal(await guildName(), 'Third Name')
+  const after = await upload('Chosen Name', T0 + 6 * DAY, ['Hamuul', 'Jaina'])
+  assert.equal(after.renamedFrom, 'Third Name')
+  assert.equal(await guildName(), 'Chosen Name')
+})

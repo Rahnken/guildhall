@@ -214,6 +214,23 @@ function shared.log(text)
 end
 local log = shared.log
 
+-- The addon's name as players see it: the Title in the .toc, without its
+-- colour codes, so that file is the one place to change it.
+local title
+function shared.title()
+    if not title then
+        local metadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or
+                             GetAddOnMetadata
+        local written = try(metadata, "MankriksFluffers", "Title")
+        if type(written) == "string" then
+            written = written:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        end
+        title = (type(written) == "string" and written ~= "") and written or
+                    "Guildhall Companion"
+    end
+    return title
+end
+
 -- What Raid.lua needs from here.
 shared.say, shared.shortName, shared.unitName = say, shortName, unitName
 shared.guildRecord = guildRecord

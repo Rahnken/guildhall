@@ -68,7 +68,7 @@ local function build()
 
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("TOPLEFT", 14, -12)
-    title:SetText("Guildhall Companion")
+    title:SetText(shared.title())
     f.status = text(f, "GameFontHighlightSmall")
     f.status:SetPoint("TOPLEFT", 14, -36)
     f.heading = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")

@@ -165,6 +165,7 @@ The addon is called **Guildhall Companion** in game; that name is the `## Title`
 - A hard reserve (`/gh loot reserve <item> = <player>`, or `= guild`) is not rolled for: one for a player goes to them, one for the guild is the looter's to keep or hand on. Reserves are in game only for now.
 - A profession recipe is not rolled for either: the looter sees who in the raid has the profession, from what the addon has saved about the guild, and whether they know it, and picks. "Vendor" puts anything nobody needs to a vendor roll.
 - Every copy shows a Winners panel, which folds away. `/gh loot report` shows the night's loot in a box to copy into Discord, and `/gh loot report raid` or `guild` says it in chat.
+- `/gh loot demo` is for trying it alone: five made-up drops, one of each kind, and six made-up raiders who roll or pass when an item is put up. Nothing is said or sent to anyone and nothing handed out is kept. The same command ends it.
 
 Only the master looter's messages are listened to, and only they can start rolls and hand out. Soft reserves, reserves set on the website and loot history on the website are not built yet.
 

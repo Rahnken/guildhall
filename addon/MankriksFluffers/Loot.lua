@@ -115,6 +115,11 @@ local function store()
     return loot, guild
 end
 
+-- /gh loot demo: made-up drops and a made-up raid to try the window with,
+-- alone. While it is on nothing is sent to anyone, what would be said to
+-- the raid is printed for this player only, and nothing handed out is kept.
+local demo
+
 local function seconds()
     local set = MankriksFluffersDB and MankriksFluffersDB.lootSeconds
     return type(set) == "number" and set or SECONDS
@@ -132,6 +137,10 @@ end
 -- Says a line to the raid or party; alone, in this player's own chat.
 -- `loud` makes it a raid warning when this player may send one.
 local function tell(text, loud)
+    if demo then
+        say("demo: " .. text)
+        return
+    end
     local channel
     if IsInRaid and IsInRaid() then
         channel = (loud and leads()) and "RAID_WARNING" or "RAID"
@@ -145,8 +154,10 @@ local function tell(text, loud)
     end
 end
 
--- Everyone in the group: {name, online, looter}.
-local function group()
+-- Everyone in the group: {name, online, looter}. `real` is for asking who
+-- is truly here while the demo's raid stands in.
+local function group(real)
+    if demo and not real then return demo.members end
     local list = {}
     if IsInRaid and IsInRaid() and GetRaidRosterInfo then
         for i = 1, (GetNumGroupMembers and GetNumGroupMembers() or 0) do
@@ -187,7 +198,7 @@ end
 -- say, the group's leader.
 local function masterLooter()
     local leader
-    for _, member in ipairs(group()) do
+    for _, member in ipairs(group(true)) do
         if member.looter then return member.name end
         if member.leader then leader = member.name end
     end
@@ -196,6 +207,7 @@ end
 
 -- Sends a message to the group's other copies of the addon.
 local function send(...)
+    if demo then return end
     local to = (IsInRaid and IsInRaid()) and "RAID" or
                    ((IsInGroup and IsInGroup()) and "PARTY" or nil)
     local out = (C_ChatInfo and C_ChatInfo.SendAddonMessage) or SendAddonMessage
@@ -515,15 +527,8 @@ local function allAnswered(item)
     return true
 end
 
--- A system message: a roll for the item being rolled for is taken down,
--- on every copy, so all of them show the same list.
-function Loot.heard(text)
-    local item = rolling
-    if not item or type(text) ~= "string" then return end
-    local name, roll, low, high = text:match(rollWords())
-    roll, low, high = tonumber(roll), tonumber(low), tonumber(high)
-    local spec = TIER[high]
-    if not name or not roll or low ~= 1 or not spec then return end
+-- Takes a roll down for the item being rolled for.
+local function take(item, name, roll, spec)
     if not item.tiers[spec] then return end
     if item.only and not entry(item.only, name) then return end
     -- A second roll changes nothing: the first is the one that counts.
@@ -539,6 +544,49 @@ function Loot.heard(text)
     Loot.refresh()
 end
 
+-- A system message: a roll for the item being rolled for is taken down,
+-- on every copy, so all of them show the same list.
+function Loot.heard(text)
+    local item = rolling
+    if not item or type(text) ~= "string" then return end
+    local name, roll, low, high = text:match(rollWords())
+    roll, low, high = tonumber(roll), tonumber(low), tonumber(high)
+    local spec = TIER[high]
+    if not name or not roll or low ~= 1 or not spec then return end
+    take(item, name, roll, spec)
+end
+
+-- The demo's made-up raiders answer a roll over the next few seconds: some
+-- pass, the rest roll. For the item made to show a tie, two of them roll
+-- 100 for main spec the first time round.
+local function pretend(item)
+    if not (C_Timer and C_Timer.After) then return end
+    local round = item.round
+    local specs = {}
+    for _, spec in ipairs({"ms", "os", "vendor"}) do
+        if item.tiers[spec] then specs[#specs + 1] = spec end
+    end
+    for i, member in ipairs(demo.members) do
+        if i > 1 and (not item.only or entry(item.only, member.name)) then
+            C_Timer.After(1 + (i - 2) * 0.8, function()
+                if not demo or rolling ~= item or item.round ~= round then
+                    return
+                end
+                if item.ties and not item.only and i <= 3 then
+                    take(item, member.name, 100, "ms")
+                elseif not item.only and (item.ties or math.random(3) == 1) then
+                    item.passed[key(member.name)] = true
+                    Loot.tick()
+                    Loot.refresh()
+                else
+                    local spec = specs[math.random(#specs)]
+                    take(item, member.name, math.random(BOUND[spec]), spec)
+                end
+            end)
+        end
+    end
+end
+
 -- Starts the countdown for an item on this copy.
 local function begin(item, tiers, only, time_)
     item.state = "rolling"
@@ -546,7 +594,9 @@ local function begin(item, tiers, only, time_)
     item.tiers, item.only = tiers, only
     item.deadline = time() + time_
     item.winner, item.answered = nil, nil
+    item.round = (item.round or 0) + 1
     rolling = item
+    if demo then pretend(item) end
     if C_Timer and C_Timer.After then
         C_Timer.After(time_ + 0.2, function() Loot.tick() end)
     end
@@ -710,6 +760,7 @@ end
 -- not know it come first.
 function Loot.crafters(item)
     local found = {}
+    if item and item.crafters then return item.crafters end
     local guild = shared.guildRecord()
     local profession = item and item.profession
     if not guild or not profession then return found end
@@ -814,6 +865,8 @@ local function canGive(slot)
     return false
 end
 
+local result
+
 -- Give: hands an item to `name`, or without one to the player clicked on,
 -- or the winner. What happened is written down when the game takes the
 -- item off the corpse.
@@ -860,6 +913,22 @@ function Loot.give(item, name)
     elseif item.kind == "recipe" then
         how = "recipe"
     end
+    if demo then
+        local to
+        for _, member in ipairs(demo.members) do
+            if same(member.name, name) then to = member.name end
+        end
+        if not to then
+            say(name .. " is not in the demo raid.")
+            return false
+        end
+        result(item, shared.shortName(to), how, roll)
+        local words = howWords(how, roll)
+        tell(item.link .. " goes to " .. shared.shortName(to) ..
+                 (words and (" (" .. words .. ")") or "") .. ".")
+        Loot.refresh()
+        return true
+    end
     if not canGive(item.slot) then
         say("the game will not let you hand out " .. item.name ..
                 ": only the master looter can.")
@@ -890,7 +959,7 @@ function Loot.givenLine(given)
     return given.item .. ": " .. given.to .. (how and (" (" .. how .. ")") or "")
 end
 
-local function result(item, to, how, roll)
+function result(item, to, how, roll)
     item.state = "given"
     item.winner = {name = to, how = how, roll = roll}
     results[#results + 1] = {item = item.name, to = to, how = how, roll = roll}
@@ -901,7 +970,7 @@ end
 -- The game has taken a slot's item off the corpse. When that is a give
 -- asked for here, it is written down and the group is told.
 function Loot.cleared(slot)
-    if not mine then return end
+    if not mine or demo then return end
     local give = asked[slot]
     asked[slot] = nil
     local item
@@ -953,6 +1022,8 @@ function Loot.opened()
         if canGive(slot) then can = true end
     end
     if not can then return end
+    -- Real loot ends the demo.
+    if demo then results, demo = demo.results, nil end
     open = true
     asked = {}
     Loot.read()
@@ -964,6 +1035,7 @@ function Loot.opened()
 end
 
 function Loot.closed()
+    if demo then return end
     open = false
     asked = {}
     Loot.refresh()
@@ -1017,6 +1089,7 @@ function Loot.message(message, sender)
     if not master or not same(master, sender) then return end
     if id ~= list then
         if kind ~= "I" and kind ~= "S" then return end
+        if demo then results, demo = demo.results, nil end
         items, list, looter, mine = {}, id, shared.shortName(sender), false
         picked, rolling, chosen = nil, nil, nil
     end
@@ -1608,6 +1681,68 @@ function Loot.setSeconds(value)
 end
 
 ---------------------------------------------------------------------------
+-- /gh loot demo
+---------------------------------------------------------------------------
+
+-- Nobody's characters and nobody's items, on purpose.
+local DEMO_NAMES = {
+    "Aldric Vane", "Brena Holt", "Corwin Ashe", "Delia Marsh", "Edda Quill",
+    "Farin Locke"
+}
+
+function Loot.demoing() return demo ~= nil end
+
+-- Starts the demo, or ends one that is on: five made-up drops, one of each
+-- kind, and six made-up raiders who roll when this player puts an item up.
+function Loot.demo()
+    if demo then
+        results, demo = demo.results, nil
+        items, list, looter, mine, open = {}, nil, nil, false, false
+        picked, rolling, chosen = nil, nil, nil
+        say("the loot demo is over.")
+        Loot.refresh()
+        return
+    end
+    if mine and open and nextItem() then
+        say("there is real loot to hand out: finish that first.")
+        return
+    end
+    local members = {{name = me(), online = true, looter = true, leader = true}}
+    for _, name in ipairs(DEMO_NAMES) do
+        members[#members + 1] = {name = name, online = true}
+    end
+    demo = {members = members, results = results}
+    results, asked = {}, {}
+    items, list, looter, mine, open = {}, "demo", me(), true, true
+    picked, rolling, chosen = nil, nil, nil
+    local function drop(colour, name, quality)
+        local item = fresh(#items + 1, "|cff" .. colour .. "|Hitem:0|h[" .. name ..
+                               "]|h|r")
+        item.slot, item.quality = #items + 1, quality
+        items[#items + 1] = item
+        return item
+    end
+    drop("a335ee", "Demo Sword", 4)
+    drop("a335ee", "Demo Staff of Ties", 4).ties = true
+    local reserved = drop("a335ee", "Demo Reserved Ring", 4)
+    reserved.kind, reserved.to = "player", DEMO_NAMES[1]
+    drop("a335ee", "Demo Guild Idol", 4).kind = "guild"
+    local recipe = drop("0070dd", "Pattern: Demo Robe", 3)
+    recipe.kind, recipe.profession, recipe.makes = "recipe", "Tailoring",
+                                                   "Demo Robe"
+    recipe.crafters = {
+        {name = DEMO_NAMES[2], skill = 300, knows = false},
+        {name = DEMO_NAMES[4], skill = 285},
+        {name = DEMO_NAMES[5], skill = 300, knows = true}
+    }
+    picked = items[1]
+    say("loot demo: five made-up drops and six made-up raiders. Nothing is " ..
+            "sent to anyone and nothing is kept. Pick an item and press " ..
+            "Roll; your own roll is a real /roll. /gh loot demo again ends it.")
+    Loot.show()
+end
+
+---------------------------------------------------------------------------
 -- /gh loot
 ---------------------------------------------------------------------------
 
@@ -1616,7 +1751,7 @@ function Loot.command(rest)
     local word, more = rest:match("^(%S*)%s*(.*)$")
     word = word:lower()
     if word == "" then
-        if open and mine then Loot.read() end
+        if open and mine and not demo then Loot.read() end
         Loot.show()
     elseif word == "reserve" then
         Loot.setReserve(more)
@@ -1656,12 +1791,15 @@ function Loot.command(rest)
                 " seconds.")
     elseif word == "report" then
         Loot.report(more)
+    elseif word == "demo" then
+        Loot.demo()
     else
         say("/gh loot opens the loot window. Raiders: /gh loot ms, os, " ..
                 "vendor or pass answer the roll. Looter: /gh loot roll " ..
                 "(vendor, open), end, give <player>, keep, time <seconds>; " ..
                 "reserve <item> = <player or guild>, unreserve <item>, " ..
-                "reserves (post, clear); report (raid, guild).")
+                "reserves (post, clear); report (raid, guild). /gh loot " ..
+                "demo tries it all alone, with made-up drops.")
     end
     Loot.refresh()
 end

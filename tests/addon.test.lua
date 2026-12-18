@@ -944,6 +944,33 @@ do
   for _, w in ipairs(made) do if w.name == "MankriksFluffersLootReport" then box = w.box end end
   assert(box and box.value:find("Blade of Tests: Hamuul (main spec 12)", 1, true), "the report opens in a box to copy from")
   fire("LOOT_CLOSED")
+
+  -- The demo: made-up drops and raiders to try it all alone. The raiders roll by themselves,
+  -- nothing is said or sent to anyone real, and nothing handed out is kept.
+  local due = {}; C_Timer = { After = function(_, fn) due[#due + 1] = fn end }
+  local function run() local d = due; due = {}; for _, fn in ipairs(d) do fn() end end
+  told, sent, chat, gave = {}, {}, {}, {}; local kept = #g.loot.given
+  slash("loot demo"); assert(L.demoing() and L.mine() and #L.items() == 5 and L.picked().name == "Demo Sword" and f.roll.shown)
+  slash("loot roll"); assert(L.rolling().name == "Demo Sword"); run()
+  local others = 0; for _ in pairs(L.rolling().rolls) do others = others + 1 end; for _ in pairs(L.rolling().passed) do others = others + 1 end
+  assert(others == 6, "the six made-up raiders each roll or pass")
+  slash("loot ms"); assert(L.rolling() == nil and L.items()[1].winner, "all answered: the rolling ends early")
+  slash("loot give"); assert(L.items()[1].state == "given" and L.picked().name == "Demo Staff of Ties")
+  slash("loot roll"); run(); slash("loot pass")
+  assert(L.rolling() and L.rolling().only["aldric vane"] and L.rolling().only["brena holt"], "the staff shows a tie and its reroll")
+  for _ = 1, 50 do if not L.rolling() then break end run() end
+  assert(L.rolling() == nil and L.items()[2].winner.how == "ms"); slash("loot give")
+  slash("loot roll"); slash("loot give"); assert(L.results()[3].to == "Aldric Vane" and L.results()[3].how == "reserve")
+  slash("loot keep"); assert(L.results()[4].to == "Rahn Ken" and L.results()[4].how == "guild")
+  assert(f.heading.value == "Who can learn Pattern: Demo Robe" and f.rolls[1].text.value:find("^Brena Holt  Tailoring 300  does not know it"))
+  slash("loot give Stranger"); assert(#L.results() == 4, "only the demo's raiders can be given to")
+  f.rolls[1].scripts.OnClick(f.rolls[1]); f.give.scripts.OnClick(f.give)
+  assert(L.results()[5].to == "Brena Holt" and L.results()[5].how == "recipe" and f.status.value == "Everything has been handed out.")
+  assert(#told == 0 and #sent == 0 and #gave == 0 and #g.loot.given == kept, "nothing said, sent, given or kept for real")
+  slash("loot demo"); assert(not L.demoing() and #L.items() == 0 and not L.mine() and #L.results() > 0, "over: the night's real results are back")
+  -- Real loot ends a demo left on.
+  slash("loot demo"); fire("LOOT_OPENED"); assert(not L.demoing() and L.items()[1].name == "Blade of Tests"); fire("LOOT_CLOSED")
+  C_Timer = nil
   CreateFrame = keep; print = realPrint; C_ChatInfo.SendAddonMessage = realSend
 end
 

@@ -706,113 +706,192 @@ win.scripts.OnUpdate(win, 1.5); assert(win.status.said:find("roster saved", 1, t
 local before = #made; slash("status"); assert(#made == before, "/gh status reuses the window")
 CreateFrame = realCreate
 
--- Loot (Loot.lua): the master looter's rolls, hard reserves and handing out.
+-- Loot (Loot.lua): master loot run like Need and Greed. The looter's copy runs timed rolls,
+-- one item at a time, and hands out; the raid's other copies show the drops and roll.
 do
   local L = S.loot
+  local function link(id, name, colour) return "|c" .. (colour or "ffa335ee") .. "|Hitem:" .. id .. ":0:0|h[" .. name .. "]|h|r" end
   local corpse = {
-    [1] = "|cffa335ee|Hitem:100:0:0|h[Blade of Tests]|h|r",
-    [2] = "|cff9d9d9d|Hitem:101:0:0|h[Broken Fang]|h|r",
-    [3] = "|cff0070dd|Hitem:102:0:0|h[Ring of Checks]|h|r",
-    [4] = "|cffa335ee|Hitem:103:0:0|h[Reserved Robe]|h|r",
+    [1] = link(100, "Blade of Tests"), [2] = link(101, "Broken Fang", "ff9d9d9d"), [3] = link(102, "Ring of Checks", "ff0070dd"),
+    [4] = link(103, "Reserved Robe"), [5] = link(104, "Recipe: Minor Healing Potion", "ff1eff00"), [6] = link(105, "Guild Mount"),
   }
-  local qualities = { [100] = 4, [101] = 0, [102] = 3, [103] = 4 }
-  function GetNumLootItems() return 4 end
+  local qualities = { [100] = 4, [101] = 0, [102] = 3, [103] = 4, [104] = 2, [105] = 4 }
+  function GetNumLootItems() return 6 end
   function GetLootSlotLink(slot) return corpse[slot] end
   function GetLootThreshold() return 2 end
-  function GetItemInfo(link) local id = tonumber(tostring(link):match("item:(%d+)")); return "x", link, qualities[id] end
-  local candidates = { "Rahn Ken", "Hamuul", "Jaina", "Cairne Bloodhoof" }
-  local master = true
-  function GetMasterLootCandidate(slot, i) if master and corpse[slot] then return candidates[i] end end
-  local gave = {}
-  function GiveMasterLoot(slot, i) gave[#gave + 1] = slot .. ">" .. candidates[i] end
-  local told = {}
-  function SendChatMessage(text, channel) told[#told + 1] = channel .. ": " .. text; assert(#text <= 255, "a chat message that fits") end
+  function GetItemInfo(item)
+    local id = tonumber(tostring(item):match("item:(%d+)")) or item
+    if id == 104 then return "x", item, 2, 1, 1, "Recipe", "Alchemy", 1, "", 1, 1, 9 end
+    if id == 118 then return "Minor Healing Draught" end
+    return "x", item, qualities[id], 1, 1, "Armor", "Cloth", 1, "", 1, 1, 4
+  end
+  -- The raid: this player is the master looter; Thrall is offline.
+  local looterIs = "Rahn Ken"
+  local raiders = { {"Rahn Ken", true}, {"Hamuul", true}, {"Jaina", true}, {"Cairne Bloodhoof", true}, {"Thrall", false} }
   function IsInRaid() return true end
+  function GetNumGroupMembers() return #raiders end
+  function GetRaidRosterInfo(i) local r = raiders[i]; if r then return r[1], 0, 1, 60, "Class", "CLASS", "Zone", r[2], false, "NONE", r[1] == looterIs end end
   function UnitIsGroupLeader() return true end
+  local master = true
+  function GetMasterLootCandidate(slot, i) if master and corpse[slot] and raiders[i] then return raiders[i][1] end end
+  local gave = {}
+  function GiveMasterLoot(slot, i) gave[#gave + 1] = slot .. ">" .. raiders[i][1] end
+  local told, sent = {}, {}
+  function SendChatMessage(text, channel) told[#told + 1] = channel .. ": " .. text; assert(#text <= 255, "a chat message that fits") end
+  local realSend = C_ChatInfo.SendAddonMessage
+  C_ChatInfo.SendAddonMessage = function(prefix, text, channel) assert(prefix == "GHLT1" and channel == "RAID" and #text <= 255); sent[#sent + 1] = text end
+  local function sentLike(pattern) for _, text in ipairs(sent) do if text:match(pattern) then return text end end end
   local chat = {}; local realPrint = print; function print(...) chat[#chat + 1] = table.concat({...}, " ") end
   local function rolls(who, n, top) handler(nil, "CHAT_MSG_SYSTEM", who .. " rolls " .. n .. " (1-" .. top .. ")") end
+  local function hears(from, ...) handler(nil, "CHAT_MSG_ADDON", "GHLT1", table.concat({...}, "\t"), "RAID", from) end
+  local myRoll, rolled = 50, {}
+  function RandomRoll(low, high) rolled[#rolled + 1] = high; rolls("Rahn Ken", myRoll, high) end
+  local function named(name) for _, item in ipairs(L.items()) do if item.name == name then return item end end end
+  local function pick(name) L.command(""); for _, item in ipairs(L.items()) do if item.name == name then return item end end end
 
-  -- Hard reserves, set before the raid: by a shift-clicked link or a typed name.
-  slash("loot reserve |cffa335ee|Hitem:103:0:0|h[Reserved Robe]|h|r Jaina")
-  slash("loot reserve Orb of Nobody = Cairne Bloodhoof"); slash("loot reserve Guild Mount")
-  assert(L.reserve("reserved robe").to == "Jaina" and L.reserve("Orb of Nobody").to == "Cairne Bloodhoof" and L.reserve("Guild Mount").to == "", "three reserves, one with no name")
-  assert(table.concat(L.reserveLines(), " | ") == "Guild Mount: reserved | Orb of Nobody: Cairne Bloodhoof | Reserved Robe: Jaina")
-  slash("loot unreserve Guild Mount"); assert(L.reserve("Guild Mount") == nil and #L.reserveLines() == 2)
-  told = {}; slash("loot reserves post"); assert(#told == 2 and told[1] == "RAID: Hard reserves (2):" and told[2]:find("Reserved Robe: Jaina", 1, true), "the raid is told the reserves")
+  -- Hard reserves, set before the raid: for a player, by a shift-clicked link or a typed name, or for the guild.
+  slash("loot reserve " .. link(103, "Reserved Robe") .. " Jaina")
+  slash("loot reserve Orb of Nobody = Cairne Bloodhoof"); slash("loot reserve Guild Mount = guild"); slash("loot reserve Spare Thing")
+  assert(L.reserve("reserved robe").to == "Jaina" and L.reserve("Guild Mount").to == "" and L.reserve("Spare Thing").to == "", "for a player, and for the guild two ways")
+  slash("loot unreserve Spare Thing")
+  assert(table.concat(L.reserveLines(), " | ") == "Guild Mount: guild | Orb of Nobody: Cairne Bloodhoof | Reserved Robe: Jaina")
+  told = {}; slash("loot reserves post"); assert(#told == 2 and told[1] == "RAID: Hard reserves (3):" and told[2]:find("Reserved Robe: Jaina", 1, true), "the raid is told the reserves")
   assert(g.loot.reserves["reserved robe"], "reserves are kept in the guild's record")
 
-  -- Rolls made before anything is being rolled for are nobody's.
-  rolls("Hamuul", 99, 100)
+  -- The looter opens the corpse: the drops are listed, each of its kind, and sent to the raid's other copies.
+  rolls("Hamuul", 99, 100)              -- a roll with nothing up is nobody's
   fire("LOOT_OPENED")
   local items = L.items()
-  assert(#items == 3 and items[1].name == "Blade of Tests" and items[2].name == "Ring of Checks" and items[1].id == 100, "grey items are left out; " .. #items .. " listed")
-  assert(L.picked() == items[1] and L.rolling() == nil and #L.sorted(items[1]) == 0)
-  assert(L.summary() == "3 items.")
+  assert(L.mine() and #items == 5 and items[1].name == "Blade of Tests" and items[1].id == 100, "grey items are left out; " .. #items .. " listed")
+  assert(items[1].kind == "roll" and items[3].kind == "player" and items[3].to == "Jaina" and items[4].kind == "recipe" and items[4].profession == "Alchemy" and items[4].makes == "Minor Healing Potion" and items[5].kind == "guild")
+  assert(#sent == 5 and sent[3]:match("^I\t[%d%-]+\t3\t5\tplayer\tJaina\t|c"), "one message an item: " .. tostring(sent[3]))
+  assert(L.picked() == items[1] and L.rolling() == nil and L.summary() == "5 items to hand out.")
 
-  -- Roll: the raid is asked, and rolls are read from chat. Main spec beats off spec.
-  told = {}; L.start()
-  assert(told[1] == "RAID_WARNING: " .. corpse[1] .. ": /roll 100 for main spec, /roll 99 for off spec.", told[1])
-  rolls("Hamuul", 40, 100); rolls("Jaina", 95, 99); rolls("Cairne Bloodhoof", 71, 100)
+  -- Roll: the raid is told, the countdown starts, and rolls are read from chat.
+  told, sent = {}, {}; L.start()
+  assert(told[1] == "RAID_WARNING: " .. corpse[1] .. ": /roll 100 main spec, /roll 99 off spec, /roll 98 to sell it. 30 seconds.", told[1])
+  assert(sent[1]:match("^S\t[%d%-]+\t1\t30\tms,os,vendor\t\t|c") and L.rolling() == items[1])
+  chat = {}; L.start(items[2]); assert(L.rolling() == items[1] and chat[1]:find("still being rolled for", 1, true), "one item at a time")
+  rolls("Hamuul", 40, 100); rolls("Jaina", 95, 99); rolls("Cairne Bloodhoof", 71, 100); rolls("Thrall", 100, 98)
   rolls("Hamuul", 100, 100)             -- a second roll does not count
   rolls("Rexxar", 100, 1000)            -- nor one out of something else
   handler(nil, "CHAT_MSG_SYSTEM", "Hamuul has joined the raid group.")
   local order = L.sorted(items[1])
-  assert(#order == 3 and order[1].name == "Cairne Bloodhoof" and order[2].name == "Hamuul" and order[3].name == "Jaina" and order[3].spec == "os", "main spec first, then the higher roll")
-  assert(L.rollText(order[1]) == "71  Cairne Bloodhoof  main spec" and L.itemText(items[1]):find("rolling, 3 so far", 1, true))
-  assert(L.winner(items[1]).name == "Cairne Bloodhoof")
-
+  assert(#order == 4 and order[1].name == "Cairne Bloodhoof" and order[2].name == "Hamuul" and order[3].spec == "os" and order[4].spec == "vendor", "main spec, off spec, vendor; then the higher roll")
+  assert(L.rollText(order[1]) == "71  Cairne Bloodhoof  main spec" and L.itemText(items[1]):find("rolling, 30s, 4 rolls", 1, true))
+  chat = {}; assert(L.give() == false and chat[1]:find("still being rolled for", 1, true), "nothing is given while it is rolling")
+  -- The countdown ends: the list goes to chat best first, and the winner is named.
+  now = now + 29; L.tick(); assert(L.rolling() == items[1], "not before its time")
+  told, sent = {}, {}; now = now + 1; L.tick()
+  assert(L.rolling() == nil and items[1].state == "decided" and items[1].winner.name == "Cairne Bloodhoof")
+  assert(told[1] == "RAID: " .. corpse[1] .. " rolls:" and told[2] == "RAID: 1. Cairne Bloodhoof main spec 71; 2. Hamuul main spec 40; 3. Jaina off spec 95; 4. Thrall vendor 100", told[2])
+  assert(told[3] == "RAID_WARNING: " .. corpse[1] .. " is won by Cairne Bloodhoof (main spec 71)." and sent[1]:match("^E\t[%d%-]+\t1\tCairne Bloodhoof\tms\t71$"))
+  rolls("Jaina", 100, 100); assert(#L.sorted(items[1]) == 4, "a late roll is nobody's")
   -- Give: asks the game, and it is written down only when the game takes the item.
-  told = {}; assert(L.give() == true and gave[1] == "1>Cairne Bloodhoof" and #g.loot.given == 0 and #told == 0)
+  told, sent = {}, {}; assert(L.give() == true and gave[1] == "1>Cairne Bloodhoof" and #g.loot.given == 0)
   now = now + 5; handler(nil, "LOOT_SLOT_CLEARED", 1)
-  local first = g.loot.given[1]
-  assert(first.item == "Blade of Tests" and first.id == 100 and first.to == "Cairne Bloodhoof" and first.how == "ms" and first.roll == 71 and first.at == now and first.by == "Rahn Ken", "who got what, and how")
-  assert(told[1] == "RAID: " .. corpse[1] .. " goes to Cairne Bloodhoof (main spec 71).", told[1])
-  assert(#L.items() == 2 and L.rolling() == nil and L.picked().name == "Ring of Checks", "the item leaves the list")
+  local won = g.loot.given[1]
+  assert(won.item == "Blade of Tests" and won.id == 100 and won.to == "Cairne Bloodhoof" and won.how == "ms" and won.roll == 71 and won.at == now and won.by == "Rahn Ken", "who got what, and how")
+  assert(#told == 0 and sent[1]:match("^G\t[%d%-]+\t1\tCairne Bloodhoof\tms\t71$"), "the winner was named already; the other copies are told it is done")
+  assert(items[1].state == "given" and L.picked() == items[2] and L.results()[1].to == "Cairne Bloodhoof" and L.itemText(items[1]):find("given to Cairne Bloodhoof (main spec 71)", 1, true))
 
-  -- A tie is not settled by the addon; a click on a roller picks them.
-  L.start(); rolls("Hamuul", 50, 99); rolls("Jaina", 50, 99)
-  local winner, tied = L.winner(L.picked())
-  assert(winner == nil and #tied == 2)
-  chat = {}; assert(L.give() == false and #gave == 1 and chat[1]:find("tied", 1, true), "a tie hands out nothing")
-  -- The corpse is closed and opened again: the rolls are still there.
+  -- Everyone has answered before the time is up: it ends at once. A tie for first is rolled again by those tied.
+  L.start()
+  rolls("Hamuul", 50, 99); rolls("Jaina", 50, 99); hears("Cairne Bloodhoof", "P", sent[#sent]:match("^S\t([%d%-]+)"), 2)
+  assert(L.rolling() == items[2] and items[2].only == nil, "the looter has not answered yet")
+  told, sent = {}, {}; slash("loot pass")
+  assert(L.rolling() == items[2] and items[2].only and items[2].only.hamuul == "Hamuul" and items[2].tiers.os and not items[2].tiers.ms, "tied: a roll between the two")
+  assert(told[#told] == "RAID_WARNING: Hamuul and Jaina are tied at 50 for " .. corpse[3] .. ": roll again, /roll 99.", told[#told])
+  assert(sentLike("^S\t[%d%-]+\t2\t30\tos\tHamuul,Jaina\t|c"))
+  rolls("Cairne Bloodhoof", 99, 99); rolls("Hamuul", 77, 100); assert(#L.sorted(items[2]) == 0, "only those tied, and only what they tied in")
+  assert(#L.choices() == 0, "no buttons for someone who is not in the tie")
+  rolls("Hamuul", 10, 99); told = {}; rolls("Jaina", 20, 99)
+  assert(L.rolling() == nil and items[2].winner.name == "Jaina" and items[2].winner.how == "os" and items[2].winner.roll == 20, "both rolled: decided")
+  -- The corpse is closed and opened again: the same list, with its results.
   fire("LOOT_CLOSED"); chat = {}; assert(L.give() == false and chat[1]:find("open the corpse", 1, true))
-  corpse[1] = nil; fire("LOOT_OPENED")
-  assert(#L.items() == 2 and #L.sorted(L.picked()) == 2 and L.rolling() == L.picked(), "rolls outlast closing the loot")
-  slash("loot give jaina"); handler(nil, "LOOT_SLOT_CLEARED", 3)
-  assert(gave[2] == "3>Jaina" and g.loot.given[2].how == "os" and g.loot.given[2].roll == 50)
+  corpse[1] = nil; sent = {}; fire("LOOT_OPENED")
+  assert(#L.items() == 5 and L.items()[2].winner.name == "Jaina" and L.items()[1].state == "given" and #sent == 4, "the list outlasts closing the loot")
+  -- The looter clicks someone else: they get it, and the raid is told why it is not the winner.
+  told = {}; slash("loot give hamuul"); handler(nil, "LOOT_SLOT_CLEARED", 3)
+  assert(gave[2] == "3>Hamuul" and g.loot.given[2].how == "os" and g.loot.given[2].roll == 10 and told[1] == "RAID: " .. corpse[3] .. " goes to Hamuul (off spec 10).", told[1])
 
   -- A reserved item is not rolled for, and goes to whoever it is reserved for.
-  told = {}; L.start()
-  assert(L.rolling() == nil and told[1]:find("is reserved for Jaina: no rolls.", 1, true), told[1])
-  rolls("Hamuul", 100, 100); assert(#L.sorted(L.picked()) == 0)
-  assert(L.itemText(L.picked()):find("reserved for Jaina", 1, true))
-  -- Not the master looter: nothing is asked of the game.
+  told, sent = {}, {}; L.start()
+  assert(L.rolling() == nil and told[1]:find("is reserved for Jaina: no rolls.", 1, true) and sent[1]:match("\t3\tJaina\treserve\t$"), told[1])
+  assert(L.itemText(items[3]):find("won by Jaina (reserved)", 1, true))
   master = false; chat = {}; assert(L.give() == false and #gave == 2 and chat[1]:find("only the master looter", 1, true)); master = true
   told = {}; L.give(); handler(nil, "LOOT_SLOT_CLEARED", 4)
   assert(gave[3] == "4>Jaina" and g.loot.given[3].how == "reserve" and told[1]:find("goes to Jaina (reserved).", 1, true))
-  assert(#L.items() == 0 and L.summary() == "Nothing here to hand out.")
 
-  -- Keep: the looter takes it. A first name finds a player with a surname; someone not here is refused.
-  corpse = { [1] = "|cff0070dd|Hitem:102:0:0|h[Ring of Checks]|h|r" }
-  function GetNumLootItems() return 1 end
-  fire("LOOT_OPENED"); chat = {}
-  assert(L.give() == false and chat[1]:find("nobody has rolled", 1, true))
-  chat = {}; slash("loot give Nobody"); assert(#gave == 3 and chat[1]:find("cannot be given", 1, true))
-  slash("loot give cairne"); assert(gave[4] == "1>Cairne Bloodhoof", "a first name is enough when only one has it")
-  slash("loot keep"); assert(gave[5] == "1>Rahn Ken")
-  handler(nil, "LOOT_SLOT_CLEARED", 1); assert(g.loot.given[4].to == "Rahn Ken" and g.loot.given[4].how == "pick")
-  -- Something looted without the addon is not written down.
-  handler(nil, "LOOT_SLOT_CLEARED", 2); assert(#g.loot.given == 4)
+  -- A recipe is not rolled for: the looter sees who in the raid has the profession and whether they know it, and picks.
+  assert(L.picked() == items[4])
+  local crafters = L.crafters(items[4])
+  assert(#crafters == 3 and crafters[1].name == "Jaina" and crafters[1].knows == nil and crafters[2].name == "Hamuul" and crafters[2].knows == true and crafters[3].name == "Rahn Ken", "those who may not know it first; Cairne has another profession")
+  assert(L.crafterText(items[4], crafters[2]) == "Hamuul  Alchemy 305  knows it" and L.crafterText(items[4], crafters[1]):find("recipes not heard", 1, true), L.crafterText(items[4], crafters[2]))
+  told = {}; L.start(); assert(L.rolling() == nil and told[1]:find("is a recipe for Alchemy", 1, true))
+  chat = {}; assert(L.give() == false and chat[1]:find("click who is to learn it", 1, true))
+  slash("loot give Jaina"); handler(nil, "LOOT_SLOT_CLEARED", 5)
+  assert(gave[4] == "5>Jaina" and g.loot.given[4].how == "recipe")
+
+  -- Reserved for the guild: the looter keeps it, or puts it to a vendor roll, which only /roll 98 counts for.
+  told = {}; L.start(); assert(told[1]:find("is reserved for the guild", 1, true))
+  chat = {}; assert(L.give() == false and chat[1]:find("reserved for the guild", 1, true))
+  told = {}; slash("loot roll vendor")
+  assert(told[1]:find("nobody needs it. /roll 98 to take it to sell.", 1, true) and L.rolling() == items[5])
+  rolls("Hamuul", 90, 100); assert(#L.sorted(items[5]) == 0)
+  assert(table.concat(L.choices(), ",") == "vendor,pass")
+  slash("loot vendor"); assert(rolled[1] == 98 and #L.sorted(items[5]) == 1 and #L.choices() == 0, "a press rolls for real, once")
+  chat = {}; slash("loot ms"); assert(chat[1]:find("already answered", 1, true) and #rolled == 1)
+  told = {}; slash("loot end")
+  assert(items[5].winner.name == "Rahn Ken" and items[5].winner.how == "vendor" and told[#told]:find("is won by Rahn Ken (vendor 50).", 1, true))
+  L.give(); handler(nil, "LOOT_SLOT_CLEARED", 6)
+  assert(gave[5] == "6>Rahn Ken" and g.loot.given[5].how == "vendor" and L.summary() == "Everything has been handed out.")
+
+  -- Nobody rolls; Keep takes it. Someone not at the kill is refused. Looted another way is not written down.
+  corpse = { [1] = link(102, "Ring of Checks", "ff0070dd"), [2] = link(100, "Blade of Tests") }
+  function GetNumLootItems() return 2 end
+  fire("LOOT_OPENED"); items = L.items()
+  assert(#items == 2 and items[1].state == "waiting", "another corpse is another list")
+  L.start(); told = {}; now = now + 31; L.tick()
+  assert(items[1].state == "decided" and items[1].winner == nil and told[1]:find("nobody rolled", 1, true))
+  chat = {}; assert(L.give() == false and chat[1]:find("nobody has won", 1, true))
+  chat = {}; slash("loot give Nobody"); assert(#gave == 5 and chat[1]:find("cannot be given", 1, true))
+  slash("loot give cairne"); assert(gave[6] == "1>Cairne Bloodhoof", "a first name is enough when only one has it")
+  slash("loot keep"); assert(gave[7] == "1>Rahn Ken")
+  handler(nil, "LOOT_SLOT_CLEARED", 1); assert(g.loot.given[6].to == "Rahn Ken" and g.loot.given[6].how == "pick")
+  sent = {}; handler(nil, "LOOT_SLOT_CLEARED", 2); assert(#g.loot.given == 6 and items[2].state == "gone" and sent[1]:match("^X\t"))
+  slash("loot time 500"); assert(MankriksFluffersDB.lootSeconds == 120); slash("loot time 20"); assert(MankriksFluffersDB.lootSeconds == 20)
 
   -- After the raid: the night's loot as lines, in chat or to copy.
-  assert(table.concat(L.reportLines(), " | ") == "Blade of Tests: Cairne Bloodhoof (main spec 71) | Ring of Checks: Jaina (off spec 50) | Reserved Robe: Jaina (reserved) | Ring of Checks: Rahn Ken", table.concat(L.reportLines(), " | "))
-  told = {}; slash("loot report guild")
-  assert(told[1] == "GUILD: Loot handed out (4):" and #told == 2 and told[2]:find("Reserved Robe: Jaina (reserved); Ring of Checks: Rahn Ken", 1, true))
-  -- Loot from an earlier night is not part of the latest one.
-  g.loot.given[1].at = now - 13 * 60 * 60; assert(#L.reportLines() == 3)
-  slash("loot report")                  -- no window on this fake client: printed, no error
-  slash("loot"); slash("loot wat")
-  slash("loot reserves clear"); assert(#L.reserveLines() == 0)
+  assert(L.reportLines()[1] == "Blade of Tests: Cairne Bloodhoof (main spec 71)" and L.reportLines()[3] == "Reserved Robe: Jaina (reserved)" and L.reportLines()[4] == "Recipe: Minor Healing Potion: Jaina (recipe)" and L.reportLines()[6] == "Ring of Checks: Rahn Ken", table.concat(L.reportLines(), " | "))
+  told = {}; slash("loot report guild"); assert(told[1] == "GUILD: Loot handed out (6):" and #told >= 2)
+  g.loot.given[1].at = now - 13 * 60 * 60; assert(#L.reportLines() == 5, "loot from an earlier night is not part of the latest one")
+  slash("loot report"); slash("loot"); slash("loot wat"); slash("loot reserves clear"); assert(#L.reserveLines() == 0)
+
+  -- Another player is the master looter: this copy shows their list, and rolls with a press.
+  looterIs = "Hamuul"; master = false
+  fire("LOOT_OPENED"); assert(L.mine(), "a corpse this player cannot hand out changes nothing")
+  hears("Jaina", "I", "9-1", 1, 2, "roll", "", link(200, "Helm of Others")); assert(L.mine(), "only the master looter is listened to")
+  hears("Hamuul", "I", "9-1", 1, 2, "roll", "", link(200, "Helm of Others")); hears("Hamuul", "I", "9-1", 2, 2, "player", "Jaina", link(201, "Cloak of Others"))
+  items = L.items()
+  assert(not L.mine() and #items == 2 and items[1].name == "Helm of Others" and items[2].kind == "player" and L.itemText(items[2]):find("reserved for Jaina", 1, true))
+  assert(L.summary() == "2 items to hand out. Looter: Hamuul.")
+  chat = {}; L.start(); assert(chat[1]:find("only the master looter starts", 1, true) and L.rolling() == nil)
+  hears("Hamuul", "S", "9-1", 1, 20, "ms,os,vendor", "", link(200, "Helm of Others"))
+  assert(L.rolling() == items[1] and table.concat(L.choices(), ",") == "ms,os,vendor,pass" and L.summary() == "Rolling for Helm of Others: 20 seconds left.")
+  rolled, myRoll = {}, 64; slash("loot ms"); rolls("Jaina", 30, 100)
+  assert(rolled[1] == 100 and #L.choices() == 0 and L.sorted(items[1])[1].name == "Rahn Ken" and #L.sorted(items[1]) == 2, "this copy lists the rolls as they come")
+  now = now + 60; L.tick(); assert(L.rolling() == items[1], "the looter's copy ends it, not this one")
+  hears("Hamuul", "E", "9-1", 1, "Rahn Ken", "ms", 64); assert(L.rolling() == nil and L.itemText(items[1]):find("won by Rahn Ken (main spec 64)", 1, true))
+  hears("Hamuul", "G", "9-1", 1, "Rahn Ken", "ms", 64)
+  assert(items[1].state == "given" and L.results()[#L.results()].item == "Helm of Others" and L.picked() == items[2])
+  -- A roll between those tied, which this player is not in; and passing tells the looter's copy.
+  hears("Hamuul", "S", "9-1", 2, 20, "os", "Jaina,Cairne Bloodhoof", link(201, "Cloak of Others"))
+  chat = {}; slash("loot os"); assert(#L.choices() == 0 and chat[1]:find("between those who tied", 1, true) and L.summary():find("between Cairne Bloodhoof and Jaina", 1, true))
+  hears("Hamuul", "S", "9-1", 2, 20, "ms,os", "", link(201, "Cloak of Others")); sent = {}; slash("loot pass")
+  assert(sent[1] == "P\t9-1\t2" and #L.choices() == 0)
+  hears("Hamuul", "X", "9-1", 2); assert(items[2].state == "gone" and L.rolling() == nil)
+  assert(L.resultsText():find("Rahn Ken|r  Helm of Others  |cff9ca3afmain spec 64", 1, true), L.resultsText())
 
   -- The window, on a stand-in client that takes any call.
   local keep, made = CreateFrame, {}
@@ -830,26 +909,42 @@ do
     end })
   end
   function CreateFrame(kind, name) local w = widget(kind); w.name = name; made[#made + 1] = w; return w end
-  corpse = { [1] = "|cffa335ee|Hitem:100:0:0|h[Blade of Tests]|h|r", [2] = "|cff0070dd|Hitem:102:0:0|h[Ring of Checks]|h|r" }
-  function GetNumLootItems() return 2 end
-  fire("LOOT_OPENED")                   -- opens by itself for the master looter
+  -- A raider's: the looter's drops arrive and the window opens with the roll buttons, and no looter's controls.
+  hears("Hamuul", "I", "9-2", 1, 1, "roll", "", link(202, "Boots of Others"))
   local f
   for _, w in ipairs(made) do if w.name == "MankriksFluffersLoot" then f = w end end
-  assert(f and f.status.value == "2 items." and #f.items == 2 and f.items[2].mark.shown and not f.items[1].mark.shown, "the window lists the items; the one picked before is still picked")
-  f.items[1].scripts.OnClick(f.items[1]); assert(L.picked().name == "Blade of Tests" and f.items[1].mark.shown and not f.items[2].mark.shown)
-  f.items[2].scripts.OnClick(f.items[2]); assert(L.picked().name == "Ring of Checks" and f.items[2].mark.shown and f.heading.value == "No rolls for Ring of Checks yet")
+  assert(f and #f.items == 1 and f.items[1].mark.shown and f.status.value == "1 item to hand out. Looter: Hamuul.")
+  assert(not f.roll.shown and not f.give.shown and not f.choices.ms.shown and f.results.shown and f.results.value:find("Helm of Others", 1, true), "winners show; nothing to press until a roll starts")
+  hears("Hamuul", "S", "9-2", 1, 20, "ms,os,vendor", "", link(202, "Boots of Others"))
+  assert(f.choices.ms.shown and f.choices.os.shown and f.choices.vendor.shown and f.choices.pass.shown and f.heading.value == "No rolls for Boots of Others yet")
+  rolled = {}; f.choices.os.scripts.OnClick(f.choices.os)
+  assert(rolled[1] == 99 and not f.choices.os.shown and #f.rolls == 1 and f.rolls[1].text.value == "64  Rahn Ken  off spec")
+  f.rolls[1].scripts.OnClick(f.rolls[1]); assert(L.chosen() == nil, "a raider's click picks nobody")
+  f.toggle.scripts.OnClick(f.toggle); assert(not f.results.shown and f.toggle.value == "Show winners" and MankriksFluffersDB.lootResultsHidden == true, "the winners panel folds away")
+  f.toggle.scripts.OnClick(f.toggle); assert(f.results.shown and MankriksFluffersDB.lootResultsHidden == nil)
+  hears("Hamuul", "G", "9-2", 1, "Rahn Ken", "os", 64)
+  -- The looter's: the controls show, a click on a roller picks them over the winner.
+  looterIs = "Rahn Ken"; master = true
+  corpse = { [1] = link(100, "Blade of Tests"), [2] = link(104, "Recipe: Minor Healing Potion", "ff1eff00") }
+  fire("LOOT_OPENED")
+  assert(L.mine() and #f.items == 2 and f.roll.shown and f.give.shown and f.time.value == "20s" and f.roll.value == "Roll")
+  f.more.scripts.OnClick(f.more); assert(f.time.value == "25s")
   f.roll.scripts.OnClick(f.roll); rolls("Hamuul", 12, 100); rolls("Jaina", 80, 100)
-  assert(#f.rolls == 2 and f.rolls[1].text.value == "80  Jaina  main spec" and f.roll.value == "Reroll" and f.status.value == "2 items. Rolling for Ring of Checks.")
-  -- A click on a roller picks them over the winner.
+  assert(f.rolls[1].text.value == "80  Jaina  main spec" and f.choices.ms.shown and f.status.value == "Rolling for Blade of Tests: 25 seconds left.")
+  now = now + 26; f.scripts.OnUpdate(f, 1)
+  assert(L.rolling() == nil and f.items[1].text.value:find("won by Jaina (main spec 80)", 1, true) and not f.choices.ms.shown, "the open window ends the countdown")
   f.rolls[2].scripts.OnClick(f.rolls[2]); assert(L.chosen() == "Hamuul" and f.rolls[2].mark.shown)
-  gave = {}; L.give(); handler(nil, "LOOT_SLOT_CLEARED", 2)
-  assert(gave[1] == "2>Hamuul" and g.loot.given[#g.loot.given].to == "Hamuul" and g.loot.given[#g.loot.given].roll == 12 and L.chosen() == nil)
-  assert(#L.items() == 1 and f.items[2].shown == false and f.rolls[1].shown == false)
+  gave = {}; f.give.scripts.OnClick(f.give); handler(nil, "LOOT_SLOT_CLEARED", 1)
+  assert(gave[1] == "1>Hamuul" and g.loot.given[#g.loot.given].to == "Hamuul" and g.loot.given[#g.loot.given].roll == 12 and L.chosen() == nil)
+  -- The recipe is picked next: who can learn it is listed to click on.
+  assert(L.picked().kind == "recipe" and f.roll.value == "Announce" and f.heading.value == "Who can learn Recipe: Minor Healing Potion" and f.rolls[1].text.value:find("^Jaina  Alchemy"))
+  f.rolls[1].scripts.OnClick(f.rolls[1]); f.give.scripts.OnClick(f.give); handler(nil, "LOOT_SLOT_CLEARED", 2)
+  assert(gave[2] == "2>Jaina" and f.status.value == "Everything has been handed out.")
   slash("loot report"); local box
   for _, w in ipairs(made) do if w.name == "MankriksFluffersLootReport" then box = w.box end end
-  assert(box and box.value:find("Ring of Checks: Hamuul (main spec 12)", 1, true), "the report opens in a box to copy from")
+  assert(box and box.value:find("Blade of Tests: Hamuul (main spec 12)", 1, true), "the report opens in a box to copy from")
   fire("LOOT_CLOSED")
-  CreateFrame = keep; print = realPrint
+  CreateFrame = keep; print = realPrint; C_ChatInfo.SendAddonMessage = realSend
 end
 
 -- The guild is made to change its name. The first full roster under the new name brings

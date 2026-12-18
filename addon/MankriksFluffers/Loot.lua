@@ -1,32 +1,57 @@
--- Loot: helps the master looter run rolls and hand items out, in a window
--- of the addon's own, without the game's master loot menu.
+-- Loot: master loot that works like the game's Need and Greed. The master
+-- looter's copy of the addon runs the rolls and hands items out; every
+-- other copy in the raid shows the same drops, with buttons to roll.
 --
--- With a corpse's loot open, /gh loot (or the window opening by itself for
--- the master looter) lists the items at or above the loot threshold. For
--- the item picked in the list:
---   Roll    tells the raid to roll: /roll 100 for main spec, /roll 99 for
---           off spec. Rolls are read from chat until the item is given or
---           another roll starts. A player's first roll counts. Main spec
---           beats off spec; the higher roll wins within each.
---   Give    hands the item to the winner, or to the roller clicked on.
---   Keep    hands it to the master looter.
--- Rolls are taken for one item at a time, since a roll does not say what it
--- is for.
+-- When the master looter opens a corpse, the items at or above the loot
+-- threshold are listed in a window on their screen and sent to the raid's
+-- other copies, which open the same list. Items are rolled for one at a
+-- time, because a roll in chat does not say what it is for:
 --
--- Hard reserves are set up before the raid, by item name:
+--   Roll     the looter picks an item and presses Roll. The raid is told,
+--            a countdown starts, and each raider presses Main spec, Off
+--            spec, Vendor or Pass. A press makes that player's game roll
+--            for real, so everyone sees it: /roll 100 for main spec,
+--            /roll 99 for off spec, /roll 98 to take it to sell. Someone
+--            without the addon types the same. A first roll is the one
+--            that counts.
+--   Result   when the countdown ends, or everyone has answered, the rolls
+--            are listed in chat best first: main spec beats off spec beats
+--            vendor, and the higher roll wins within each. A tie for first
+--            is rolled again by those tied.
+--   Give     the looter presses Give to hand the item to the winner, or
+--            clicks a roller first to pick them instead. Keep takes it
+--            themselves.
+--
+-- Some items are not rolled for:
+--   a hard reserve for a player   goes to that player
+--   a hard reserve for the guild  the looter keeps it or hands it on
+--   a profession recipe           the looter is shown who in the raid has
+--                                 the profession and whether they know it,
+--                                 and picks; "Vendor" puts it to a vendor
+--                                 roll when nobody needs it
+--
+-- Hard reserves are by item name, set before the raid:
 --   /gh loot reserve [Item] Player     shift-click the item, or type its name
 --   /gh loot reserve Item = Player
---   /gh loot reserve Item              reserved, for the looter to hand out
+--   /gh loot reserve Item = guild      (or no player at all)
 --   /gh loot unreserve Item
 --   /gh loot reserves                  lists them; "post" tells the raid,
 --                                      "clear" forgets them all
--- A reserved item is not rolled for: Roll says who it is reserved for and
--- Give hands it to them.
 --
--- Who got what is kept in SavedVariables:
+-- Messages between copies, on the prefix below, in the raid or party
+-- channel, fields split by tabs. Only the master looter's are listened to.
+--   I <list> <place> <of> <kind> <for> <link>   an item on the corpse
+--   S <list> <place> <seconds> <tiers> <only> <link>
+--                                               rolling for it has started
+--   E <list> <place> <winner> <how> <roll>      rolling is over
+--   G <list> <place> <to> <how> <roll>          it has been handed out
+--   X <list> <place>                            it was looted another way
+--   P <list> <place>                            (from a raider) I pass
+--
+-- Who got what is kept in SavedVariables by the looter's copy:
 --   MankriksFluffersDB.guilds["Guild - Realm"].loot.given
---     = { {item, id, to, how = "ms"|"os"|"reserve"|"pick", roll, at, by,
---          event = <the loaded raid roster's number>}, ... }
+--     = { {item, id, to, how, roll, at, by, event}, ... }
+--   how: "reserve", "guild", "ms", "os", "vendor", "recipe" or "pick"
 -- /gh loot report shows the latest raid's list to copy out; with "raid" or
 -- "guild" it is said in that chat.
 
@@ -36,9 +61,18 @@ local say = shared.say
 local Loot = {}
 shared.loot = Loot
 
--- Rolls with these upper bounds count, and nothing else does.
-local SPEC = {[100] = "ms", [99] = "os"}
-local SPEC_WORDS = {ms = "main spec", os = "off spec"}
+-- The number is the format, as in Share.lua.
+local PREFIX = "GHLT1"
+-- What a roll out of each number means, and which wins over which.
+local TIER = {[100] = "ms", [99] = "os", [98] = "vendor"}
+local BOUND = {ms = 100, os = 99, vendor = 98}
+local RANK = {ms = 1, os = 2, vendor = 3}
+local WORDS = {
+    ms = "main spec", os = "off spec", vendor = "vendor", reserve = "reserved",
+    guild = "guild reserve", recipe = "recipe"
+}
+-- The countdown, in seconds: what it starts as and what it can be set to.
+local SECONDS, LEAST, MOST = 30, 10, 120
 -- At most this many handed-out items are kept.
 local KEEP_GIVEN = 500
 -- Items given within this long of the newest one are the same raid night.
@@ -47,6 +81,23 @@ local NIGHT = 12 * 60 * 60
 local MESSAGE = 240
 
 local function key(name) return shared.shortName(name):lower() end
+local function first(name) return key(name):match("^(%S+)") or "" end
+-- Two names for one player: the game gives a surname in some places and
+-- not in others.
+local function same(a, b)
+    if type(a) ~= "string" or type(b) ~= "string" then return false end
+    return key(a) == key(b) or first(a) == first(b)
+end
+local function me() return shared.unitName("player") end
+
+-- The entry of a table keyed by key(name) that is this player's.
+local function entry(set, name)
+    if not set then return nil end
+    if set[key(name)] ~= nil then return set[key(name)] end
+    for other, value in pairs(set) do
+        if first(other) == first(name) then return value end
+    end
+end
 
 -- Used when the character is in no guild: kept until /reload.
 local loose = {}
@@ -64,136 +115,13 @@ local function store()
     return loot, guild
 end
 
----------------------------------------------------------------------------
--- What is on the corpse
----------------------------------------------------------------------------
-
--- The items being handed out: {slot, link, name, id, quality, rolls, count}.
--- `rolls` is by player; `count` numbers them in the order they came.
-local items = {}
-local open = false
--- The item picked in the window, the one rolls are being taken for, and
--- the roller clicked on to receive the picked item.
-local picked, rolling, chosen
--- Gives asked of the game and not yet seen to happen, by loot slot.
-local asked = {}
-
-function Loot.items() return items end
-function Loot.picked() return picked end
-function Loot.rolling() return rolling end
-function Loot.chosen() return chosen end
-
-local function threshold()
-    local least = GetLootThreshold and GetLootThreshold()
-    return type(least) == "number" and least or 2
-end
-
-local function qualityOf(slot, link)
-    if GetItemInfo then
-        local ok, _, _, quality = pcall(GetItemInfo, link)
-        if ok and type(quality) == "number" then return quality end
-    end
-    if GetLootSlotInfo then
-        -- (texture, name, quantity, currency, quality) on newer clients,
-        -- (texture, name, quantity, quality) on older ones.
-        local _, _, _, fourth, fifth = GetLootSlotInfo(slot)
-        if type(fifth) == "number" then return fifth end
-        if type(fourth) == "number" then return fourth end
-    end
-    return nil
-end
-
--- Reads the open loot. An item seen before (the corpse was closed and
--- opened again) keeps the rolls made for it.
-function Loot.read()
-    local before = items
-    items = {}
-    for slot = 1, (GetNumLootItems and GetNumLootItems() or 0) do
-        local link = GetLootSlotLink and GetLootSlotLink(slot)
-        if type(link) == "string" and link:find("|Hitem:", 1, true) then
-            local quality = qualityOf(slot, link)
-            if not quality or quality >= threshold() then
-                local item
-                for i, old in ipairs(before) do
-                    if old.link == link then
-                        item = table.remove(before, i)
-                        break
-                    end
-                end
-                item = item or {link = link, rolls = {}, count = 0}
-                item.slot = slot
-                item.name = link:match("%[(.-)%]") or link
-                item.id = tonumber(link:match("|Hitem:(%d+)"))
-                item.quality = quality
-                items[#items + 1] = item
-            end
-        end
-    end
-    local function still(item)
-        for _, have in ipairs(items) do if have == item then return have end end
-    end
-    picked, rolling = still(picked), still(rolling)
-    if not picked then picked, chosen = items[1], nil end
+local function seconds()
+    local set = MankriksFluffersDB and MankriksFluffersDB.lootSeconds
+    return type(set) == "number" and set or SECONDS
 end
 
 ---------------------------------------------------------------------------
--- Hard reserves
----------------------------------------------------------------------------
-
--- The reserve on an item, by its name: {item, to}, `to` "" when it is
--- reserved without a name.
-function Loot.reserve(name)
-    return store().reserves[(name or ""):lower()]
-end
-
--- "[link] Player", "Item = Player" or "Item": the item's name and the
--- player, "" when none was named.
-local function reserveWords(text)
-    local item, who = text:match("|h%[(.-)%]|h|?r?%s*(.*)$")
-    if not item then item, who = text:match("^(.-)%s*=%s*(.*)$") end
-    if not item then item, who = text, "" end
-    who = who:gsub("^=%s*", ""):gsub("%s+$", "")
-    item = item:gsub("^%s+", ""):gsub("%s+$", "")
-    return item, who
-end
-
-function Loot.setReserve(text)
-    local item, who = reserveWords(text or "")
-    if item == "" then
-        say("/gh loot reserve <item> = <player>: shift-click the item or " ..
-                "type its name. Without a player it is reserved for you to " ..
-                "hand out.")
-        return
-    end
-    store().reserves[item:lower()] = {item = item, to = who}
-    say(item .. " is reserved" .. (who ~= "" and (" for " .. who) or "") .. ".")
-end
-
-function Loot.dropReserve(text)
-    local item = reserveWords(text or "")
-    local reserves = store().reserves
-    if reserves[item:lower()] then
-        reserves[item:lower()] = nil
-        say(item .. " is no longer reserved.")
-    else
-        say("nothing called " .. item .. " is reserved.")
-    end
-end
-
--- Every reserve as a line, in the order of the items' names.
-function Loot.reserveLines()
-    local lines = {}
-    for _, reserve in pairs(store().reserves) do
-        lines[#lines + 1] = reserve.item ..
-                                (reserve.to ~= "" and (": " .. reserve.to) or
-                                    ": reserved")
-    end
-    table.sort(lines)
-    return lines
-end
-
----------------------------------------------------------------------------
--- Telling the group
+-- The group
 ---------------------------------------------------------------------------
 
 local function leads()
@@ -217,6 +145,66 @@ local function tell(text, loud)
     end
 end
 
+-- Everyone in the group: {name, online, looter}.
+local function group()
+    local list = {}
+    if IsInRaid and IsInRaid() and GetRaidRosterInfo then
+        for i = 1, (GetNumGroupMembers and GetNumGroupMembers() or 0) do
+            local name, rank, _, _, _, _, _, online, _, _, isLooter =
+                GetRaidRosterInfo(i)
+            if type(name) == "string" and name ~= "" then
+                list[#list + 1] = {
+                    name = name,
+                    online = online ~= false,
+                    looter = isLooter and true or false,
+                    leader = rank == 2
+                }
+            end
+        end
+        return list
+    end
+    list[1] = {
+        name = me(),
+        online = true,
+        leader = UnitIsGroupLeader and UnitIsGroupLeader("player") and true or
+            false
+    }
+    for i = 1, 4 do
+        local name = shared.unitName("party" .. i)
+        if type(name) == "string" and name ~= "" then
+            list[#list + 1] = {
+                name = name,
+                online = true,
+                leader = UnitIsGroupLeader and UnitIsGroupLeader("party" .. i) and
+                    true or false
+            }
+        end
+    end
+    return list
+end
+
+-- Who hands the loot out: the master looter, or where the game does not
+-- say, the group's leader.
+local function masterLooter()
+    local leader
+    for _, member in ipairs(group()) do
+        if member.looter then return member.name end
+        if member.leader then leader = member.name end
+    end
+    return leader
+end
+
+-- Sends a message to the group's other copies of the addon.
+local function send(...)
+    local to = (IsInRaid and IsInRaid()) and "RAID" or
+                   ((IsInGroup and IsInGroup()) and "PARTY" or nil)
+    local out = (C_ChatInfo and C_ChatInfo.SendAddonMessage) or SendAddonMessage
+    if not to or type(out) ~= "function" then return end
+    local parts = {...}
+    for i, part in ipairs(parts) do parts[i] = tostring(part) end
+    pcall(out, PREFIX, table.concat(parts, "\t"), to)
+end
+
 -- Lines joined into as few chat messages as hold them.
 local function packed(lines)
     local messages, current = {}, ""
@@ -229,6 +217,235 @@ local function packed(lines)
     end
     if current ~= "" then messages[#messages + 1] = current end
     return messages
+end
+
+---------------------------------------------------------------------------
+-- Hard reserves
+---------------------------------------------------------------------------
+
+-- The reserve on an item, by its name: {item, to}, `to` "" when it is
+-- reserved for the guild.
+function Loot.reserve(name)
+    return store().reserves[(name or ""):lower()]
+end
+
+-- "[link] Player", "Item = Player" or "Item": the item's name and the
+-- player, "" for the guild.
+local function reserveWords(text)
+    local item, who = text:match("|h%[(.-)%]|h|?r?%s*(.*)$")
+    if not item then item, who = text:match("^(.-)%s*=%s*(.*)$") end
+    if not item then item, who = text, "" end
+    who = who:gsub("^=%s*", ""):gsub("%s+$", "")
+    item = item:gsub("^%s+", ""):gsub("%s+$", "")
+    if who:lower() == "guild" then who = "" end
+    return item, who
+end
+
+function Loot.setReserve(text)
+    local item, who = reserveWords(text or "")
+    if item == "" then
+        say("/gh loot reserve <item> = <player>: shift-click the item or " ..
+                "type its name. Without a player, or with \"guild\", it is " ..
+                "reserved for the guild.")
+        return
+    end
+    store().reserves[item:lower()] = {item = item, to = who}
+    say(item .. " is reserved for " .. (who ~= "" and who or "the guild") .. ".")
+end
+
+function Loot.dropReserve(text)
+    local item = reserveWords(text or "")
+    local reserves = store().reserves
+    if reserves[item:lower()] then
+        reserves[item:lower()] = nil
+        say(item .. " is no longer reserved.")
+    else
+        say("nothing called " .. item .. " is reserved.")
+    end
+end
+
+-- Every reserve as a line, in the order of the items' names.
+function Loot.reserveLines()
+    local lines = {}
+    for _, reserve in pairs(store().reserves) do
+        lines[#lines + 1] = reserve.item .. ": " ..
+                                (reserve.to ~= "" and reserve.to or "guild")
+    end
+    table.sort(lines)
+    return lines
+end
+
+---------------------------------------------------------------------------
+-- What dropped
+---------------------------------------------------------------------------
+
+-- The drops, in the order the looter's copy listed them. Each is
+--   {place, link, name, id, quality, kind, to, profession, makes, state,
+--    rolls, passed, count, tiers, only, deadline, winner, slot}
+-- kind    "roll", "player" (reserved for `to`), "guild" or "recipe"
+-- state   "waiting", "rolling", "decided", "given" or "gone"
+-- rolls   by player: {name, roll, spec, order}; `passed` by player
+-- only    during a roll between those tied: who may roll
+-- winner  {name, how, roll} once decided or given
+-- slot    on the looter's copy, where it is on the corpse
+local items = {}
+-- Which list this is, who is handing it out, and whether that is this copy.
+local list, looter, mine = nil, nil, false
+local open = false
+-- The item picked in the window, the one being rolled for, and the player
+-- the looter clicked on to receive the picked item.
+local picked, rolling, chosen
+-- Gives asked of the game and not yet seen to happen, by loot slot.
+local asked = {}
+-- What has been handed out while this copy watched, newest last, for the
+-- results panel: {item, to, how, roll}.
+local results = {}
+
+function Loot.items() return items end
+function Loot.picked() return picked end
+function Loot.rolling() return rolling end
+function Loot.chosen() return chosen end
+function Loot.mine() return mine end
+function Loot.results() return results end
+
+local function threshold()
+    local least = GetLootThreshold and GetLootThreshold()
+    return type(least) == "number" and least or 2
+end
+
+-- What the game knows of an item: its quality, and for a recipe the
+-- profession it is for.
+local function about(slot, link)
+    local quality, profession
+    if GetItemInfo then
+        local ok, _, _, rarity, _, _, class, subclass, _, _, _, _, classId =
+            pcall(GetItemInfo, link)
+        if ok then
+            if type(rarity) == "number" then quality = rarity end
+            if (classId == 9 or class == "Recipe") and type(subclass) == "string" then
+                profession = subclass
+            end
+        end
+    end
+    if not quality and slot and GetLootSlotInfo then
+        -- (texture, name, quantity, currency, quality) on newer clients,
+        -- (texture, name, quantity, quality) on older ones.
+        local _, _, _, fourth, fifth = GetLootSlotInfo(slot)
+        if type(fifth) == "number" then
+            quality = fifth
+        elseif type(fourth) == "number" then
+            quality = fourth
+        end
+    end
+    return quality, profession
+end
+
+-- What a recipe is called says what it teaches: "Pattern: Robe of Tests".
+local RECIPE_WORDS = {
+    Pattern = true, Plans = true, Schematic = true, Formula = true,
+    Recipe = true, Manual = true, Design = true
+}
+
+-- Sets what kind of item this is: reserved, a recipe, or one to roll for.
+local function classify(item, profession)
+    local reserve = Loot.reserve(item.name)
+    local word, makes = item.name:match("^(%a+): (.+)$")
+    if reserve then
+        item.kind = reserve.to ~= "" and "player" or "guild"
+        item.to = reserve.to
+    elseif profession or (word and RECIPE_WORDS[word]) then
+        item.kind = "recipe"
+        item.profession = profession
+        item.makes = makes or item.name
+    else
+        item.kind = "roll"
+    end
+end
+
+local function fresh(place, link)
+    return {
+        place = place,
+        link = link,
+        name = link:match("%[(.-)%]") or link,
+        id = tonumber(link:match("|Hitem:(%d+)")),
+        kind = "roll",
+        state = "waiting",
+        rolls = {},
+        passed = {},
+        count = 0
+    }
+end
+
+local function live(item)
+    return item and item.state ~= "given" and item.state ~= "gone"
+end
+
+-- The first item still to be dealt with.
+local function nextItem()
+    for _, item in ipairs(items) do if live(item) then return item end end
+end
+
+local function tell1(item)
+    send("I", list, item.place, #items, item.kind, item.to or "", item.link)
+end
+
+-- The looter's copy reads the open loot. A corpse closed and opened again
+-- is the same list: its rolls and results stay.
+function Loot.read()
+    local found = {}
+    for slot = 1, (GetNumLootItems and GetNumLootItems() or 0) do
+        local link = GetLootSlotLink and GetLootSlotLink(slot)
+        if type(link) == "string" and link:find("|Hitem:", 1, true) then
+            local quality, profession = about(slot, link)
+            if not quality or quality >= threshold() then
+                found[#found + 1] = {
+                    slot = slot,
+                    link = link,
+                    quality = quality,
+                    profession = profession
+                }
+            end
+        end
+    end
+    local waiting, matched, new = {}, false, {}
+    if mine then
+        for _, item in ipairs(items) do
+            if live(item) then waiting[#waiting + 1] = item end
+        end
+    end
+    for _, drop in ipairs(found) do
+        local item
+        for i, old in ipairs(waiting) do
+            if old.link == drop.link then
+                item = table.remove(waiting, i)
+                break
+            end
+        end
+        if item then
+            item.slot, matched = drop.slot, true
+        else
+            new[#new + 1] = drop
+        end
+    end
+    if not matched then
+        items, waiting = {}, {}
+        list = tostring(time()) .. "-" .. tostring(math.random(1000, 9999))
+        picked, rolling, chosen = nil, nil, nil
+    end
+    looter, mine = me(), true
+    -- Taken off the corpse some other way while it was closed.
+    for _, item in ipairs(waiting) do
+        item.state, item.slot = "gone", nil
+        if rolling == item then rolling = nil end
+    end
+    for _, drop in ipairs(new) do
+        local item = fresh(#items + 1, drop.link)
+        item.slot, item.quality = drop.slot, drop.quality
+        classify(item, drop.profession)
+        items[#items + 1] = item
+    end
+    if not live(picked) then picked, chosen = nextItem(), nil end
+    for _, item in ipairs(items) do if live(item) then tell1(item) end end
 end
 
 ---------------------------------------------------------------------------
@@ -250,71 +467,317 @@ local function rollWords()
     return rollPattern
 end
 
--- A system message: a roll for the item being rolled for is taken down.
-function Loot.heard(text)
-    if not rolling or type(text) ~= "string" then return end
-    local name, roll, low, high = text:match(rollWords())
-    roll, low, high = tonumber(roll), tonumber(low), tonumber(high)
-    if not name or not roll or low ~= 1 or not SPEC[high] then return end
-    -- A second roll changes nothing: the first is the one that counts.
-    if rolling.rolls[key(name)] then return end
-    rolling.count = rolling.count + 1
-    rolling.rolls[key(name)] = {
-        name = shared.shortName(name),
-        roll = roll,
-        spec = SPEC[high],
-        order = rolling.count
-    }
-    Loot.refresh()
-end
-
--- An item's rolls, best first: main spec before off spec, then the higher
--- roll, then whoever rolled first.
+-- An item's rolls, best first: main spec, off spec, vendor; then the
+-- higher roll; then whoever rolled first.
 function Loot.sorted(item)
-    local list = {}
-    for _, roll in pairs(item and item.rolls or {}) do list[#list + 1] = roll end
-    table.sort(list, function(a, b)
-        if a.spec ~= b.spec then return a.spec == "ms" end
+    local sorted = {}
+    for _, roll in pairs(item and item.rolls or {}) do
+        sorted[#sorted + 1] = roll
+    end
+    table.sort(sorted, function(a, b)
+        if a.spec ~= b.spec then return RANK[a.spec] < RANK[b.spec] end
         if a.roll ~= b.roll then return a.roll > b.roll end
         return a.order < b.order
     end)
-    return list
+    return sorted
 end
 
--- Who has won an item: the best roll, or nil and the names tied for it.
+-- The best roll, or nil and the rolls tied for first.
 function Loot.winner(item)
-    local list = Loot.sorted(item)
-    if #list == 0 then return nil, {} end
+    local sorted = Loot.sorted(item)
+    if #sorted == 0 then return nil, {} end
     local tied = {}
-    for _, roll in ipairs(list) do
-        if roll.spec == list[1].spec and roll.roll == list[1].roll then
-            tied[#tied + 1] = roll.name
+    for _, roll in ipairs(sorted) do
+        if roll.spec == sorted[1].spec and roll.roll == sorted[1].roll then
+            tied[#tied + 1] = roll
         end
     end
     if #tied > 1 then return nil, tied end
-    return list[1], {}
+    return sorted[1], {}
 end
 
--- Roll: asks the group to roll for an item, or says who it is reserved for.
--- Pressed again for the same item, the rolls start over.
-function Loot.start(item)
+-- "main spec 87", "reserved", or nil for a plain pick.
+local function howWords(how, roll)
+    if not WORDS[how] then return nil end
+    return WORDS[how] .. ((BOUND[how] and roll) and (" " .. roll) or "")
+end
+
+-- True when everyone who may roll has rolled or passed.
+local function allAnswered(item)
+    local members = group()
+    if #members < 2 then return false end
+    for _, member in ipairs(members) do
+        local may = member.online and
+                        (not item.only or entry(item.only, member.name))
+        if may and not entry(item.rolls, member.name) and
+            not entry(item.passed, member.name) then return false end
+    end
+    return true
+end
+
+-- A system message: a roll for the item being rolled for is taken down,
+-- on every copy, so all of them show the same list.
+function Loot.heard(text)
+    local item = rolling
+    if not item or type(text) ~= "string" then return end
+    local name, roll, low, high = text:match(rollWords())
+    roll, low, high = tonumber(roll), tonumber(low), tonumber(high)
+    local spec = TIER[high]
+    if not name or not roll or low ~= 1 or not spec then return end
+    if not item.tiers[spec] then return end
+    if item.only and not entry(item.only, name) then return end
+    -- A second roll changes nothing: the first is the one that counts.
+    if entry(item.rolls, name) then return end
+    item.count = item.count + 1
+    item.rolls[key(name)] = {
+        name = shared.shortName(name),
+        roll = roll,
+        spec = spec,
+        order = item.count
+    }
+    Loot.tick()
+    Loot.refresh()
+end
+
+-- Starts the countdown for an item on this copy.
+local function begin(item, tiers, only, time_)
+    item.state = "rolling"
+    item.rolls, item.passed, item.count = {}, {}, 0
+    item.tiers, item.only = tiers, only
+    item.deadline = time() + time_
+    item.winner, item.answered = nil, nil
+    rolling = item
+    if C_Timer and C_Timer.After then
+        C_Timer.After(time_ + 0.2, function() Loot.tick() end)
+    end
+end
+
+local function tierNames(tiers)
+    local names = {}
+    for _, spec in ipairs({"ms", "os", "vendor"}) do
+        if tiers[spec] then names[#names + 1] = spec end
+    end
+    return table.concat(names, ",")
+end
+
+local function names(only)
+    local listed = {}
+    for _, name in pairs(only or {}) do listed[#listed + 1] = name end
+    table.sort(listed)
+    return listed
+end
+
+-- Rolling for an item is over on this copy.
+local function decide(item, winner)
+    item.state, item.winner, item.only = "decided", winner, nil
+    if rolling == item then rolling = nil end
+end
+
+-- The looter's copy ends the rolling: the rolls are listed in chat, a tie
+-- for first is rolled again, and otherwise the winner is named.
+function Loot.finish()
+    local item = rolling
+    if not mine or not item then return end
+    local sorted = Loot.sorted(item)
+    local winner, tied = Loot.winner(item)
+    if #sorted == 0 then
+        decide(item, nil)
+        tell(item.link .. ": nobody rolled.")
+        send("E", list, item.place, "", "", "")
+        Loot.refresh()
+        return
+    end
+    local lines = {}
+    for i, roll in ipairs(sorted) do
+        lines[i] = i .. ". " .. roll.name .. " " .. howWords(roll.spec, roll.roll)
+    end
+    tell(item.link .. " rolls:")
+    for _, message in ipairs(packed(lines)) do tell(message) end
+    if not winner then
+        local only, spec = {}, tied[1].spec
+        for _, roll in ipairs(tied) do only[key(roll.name)] = roll.name end
+        begin(item, {[spec] = true}, only, seconds())
+        tell(table.concat(names(only), " and ") .. " are tied at " ..
+                 tied[1].roll .. " for " .. item.link .. ": roll again, /roll " ..
+                 BOUND[spec] .. ".", true)
+        send("S", list, item.place, seconds(), spec,
+             table.concat(names(only), ","), item.link)
+        Loot.refresh()
+        return
+    end
+    decide(item, {name = winner.name, how = winner.spec, roll = winner.roll})
+    tell(item.link .. " is won by " .. winner.name .. " (" ..
+             howWords(winner.spec, winner.roll) .. ").", true)
+    send("E", list, item.place, winner.name, winner.spec, winner.roll)
+    Loot.refresh()
+end
+
+-- Called often: ends the rolling when its time is up or all have answered.
+function Loot.tick()
+    local item = rolling
+    if not item or not mine then return end
+    if time() >= (item.deadline or 0) or allAnswered(item) then Loot.finish() end
+end
+
+-- Roll: the looter puts an item up. One reserved or a recipe is only
+-- announced, since it is not rolled for; `how` "vendor" puts any item to a
+-- vendor roll, and "open" to a full roll whatever kind it is.
+function Loot.start(item, how)
     item = item or picked
-    if not item then
+    if not mine then
+        say("only the master looter starts the rolls.")
+        return
+    end
+    if not live(item) then
         say("no item to roll for: open the loot first.")
         return
     end
-    picked, chosen = item, nil
-    local reserve = Loot.reserve(item.name)
-    if reserve then
-        if rolling == item then rolling = nil end
-        tell(item.link .. " is reserved" ..
-                 (reserve.to ~= "" and (" for " .. reserve.to) or "") ..
-                 ": no rolls.", true)
+    if rolling and rolling ~= item then
+        say(rolling.name .. " is still being rolled for.")
         return
     end
-    rolling = item
-    item.rolls, item.count = {}, 0
-    tell(item.link .. ": /roll 100 for main spec, /roll 99 for off spec.", true)
+    picked, chosen = item, nil
+    if not how and item.kind ~= "roll" then
+        if item.kind == "player" then
+            decide(item, {name = item.to, how = "reserve"})
+            tell(item.link .. " is reserved for " .. item.to .. ": no rolls.",
+                 true)
+            send("E", list, item.place, item.to, "reserve", "")
+        elseif item.kind == "guild" then
+            tell(item.link .. " is reserved for the guild: no rolls.", true)
+        else
+            tell(item.link .. " is a recipe" ..
+                     (item.profession and (" for " .. item.profession) or "") ..
+                     ": it goes to someone who can learn it.", true)
+        end
+        return
+    end
+    local tiers = how == "vendor" and {vendor = true} or
+                      {ms = true, os = true, vendor = true}
+    begin(item, tiers, nil, seconds())
+    tell(item.link .. ": " ..
+             (how == "vendor" and "nobody needs it. /roll 98 to take it to sell." or
+                 "/roll 100 main spec, /roll 99 off spec, /roll 98 to sell it.") ..
+             " " .. seconds() .. " seconds.", true)
+    send("S", list, item.place, seconds(), tierNames(tiers), "", item.link)
+end
+
+-- A raider's answer for the item being rolled for: "ms", "os" or "vendor"
+-- rolls for real; "pass" tells the looter's copy there is no roll coming.
+function Loot.answer(spec)
+    local item = rolling
+    if not item then
+        say("nothing is being rolled for.")
+        return
+    end
+    if item.answered or entry(item.rolls, me()) then
+        say("you have already answered for " .. item.name .. ".")
+        return
+    end
+    if item.only and not entry(item.only, me()) then
+        say("this roll is between those who tied.")
+        return
+    end
+    if spec == "pass" then
+        item.answered = "pass"
+        item.passed[key(me())] = true
+        if mine then
+            Loot.tick()
+        else
+            send("P", list, item.place)
+        end
+    elseif item.tiers[spec] and type(RandomRoll) == "function" then
+        item.answered = spec
+        RandomRoll(1, BOUND[spec])
+    else
+        say("that is not being rolled for. /roll " ..
+                (BOUND[spec] or 100) .. " does the same by hand.")
+    end
+end
+
+---------------------------------------------------------------------------
+-- Recipes
+---------------------------------------------------------------------------
+
+local function spellName(id)
+    if C_Spell and C_Spell.GetSpellName then return C_Spell.GetSpellName(id) end
+    if type(GetSpellInfo) == "function" then return (GetSpellInfo(id)) end
+end
+
+-- Who in the group has a recipe's profession, from what the addon has
+-- saved about the guild: {name, skill, knows}. `knows` is true or false
+-- when their recipes have been heard, nil when they have not. Those who do
+-- not know it come first.
+function Loot.crafters(item)
+    local found = {}
+    local guild = shared.guildRecord()
+    local profession = item and item.profession
+    if not guild or not profession then return found end
+    local makes = (item.makes or ""):lower()
+    local byName = {}
+    local function note(name, skill, knows)
+        local have = entry(byName, name)
+        if not have then
+            have = {name = shared.shortName(name), skill = 0}
+            byName[key(name)] = have
+        end
+        if (skill or 0) > have.skill then have.skill = skill end
+        if knows ~= nil then have.knows = have.knows or knows end
+    end
+    for _, member in ipairs(guild.professions and guild.professions.members or
+                                {}) do
+        if member.profession == profession then
+            note(member.name, member.skill)
+        end
+    end
+    for name, lists in pairs(guild.heard or {}) do
+        local heard = lists[profession]
+        if heard then
+            local knows = false
+            for _, id in ipairs(heard.recipes or {}) do
+                local made = spellName(id)
+                if type(made) == "string" and made:lower() == makes then
+                    knows = true
+                end
+            end
+            for _, id in ipairs(heard.items or {}) do
+                local made = type(GetItemInfo) == "function" and
+                                 (GetItemInfo(id)) or nil
+                if type(made) == "string" and made:lower() == makes then
+                    knows = true
+                end
+            end
+            note(name, heard.skill, knows)
+        end
+    end
+    local character = shared.characterRecord and shared.characterRecord()
+    local own = character and character.professions[profession]
+    if own then
+        local knows = false
+        for recipe in pairs(own.recipes or {}) do
+            if recipe:lower() == makes then knows = true end
+        end
+        note(me(), own.skill, knows)
+    end
+    for _, member in ipairs(group()) do
+        local have = entry(byName, member.name)
+        if have then found[#found + 1] = have end
+    end
+    table.sort(found, function(a, b)
+        if (a.knows == true) ~= (b.knows == true) then return b.knows == true end
+        if a.skill ~= b.skill then return a.skill > b.skill end
+        return a.name < b.name
+    end)
+    return found
+end
+
+-- "Jaina  Tailoring 300  does not know it".
+function Loot.crafterText(item, crafter)
+    return crafter.name .. "  " .. (item.profession or "") ..
+               (crafter.skill > 1 and (" " .. crafter.skill) or "") .. "  " ..
+               (crafter.knows == true and "knows it" or
+                   (crafter.knows == false and "does not know it" or
+                       "recipes not heard"))
 end
 
 ---------------------------------------------------------------------------
@@ -322,17 +785,15 @@ end
 ---------------------------------------------------------------------------
 
 -- The place of a player in the game's list of who can be given a slot's
--- item, and their name there. A first name alone finds them when only one
--- player has it.
+-- item, and their name there.
 local function candidate(slot, name)
-    if not GetMasterLootCandidate then return nil end
-    local want = key(name)
-    local first, found, foundName, several = want:match("^(%S+)"), nil, nil, false
+    if not slot or not GetMasterLootCandidate then return nil end
+    local found, foundName, several
     for i = 1, 40 do
         local who = GetMasterLootCandidate(slot, i)
         if type(who) == "string" and who ~= "" then
-            if key(who) == want then return i, who end
-            if key(who):match("^(%S+)") == first then
+            if key(who) == key(name) then return i, who end
+            if first(who) == first(name) then
                 several = found ~= nil
                 found, foundName = i, who
             end
@@ -343,7 +804,9 @@ end
 
 -- True when the game will let this player hand out the slot's item.
 local function canGive(slot)
-    if not GetMasterLootCandidate or not GiveMasterLoot then return false end
+    if not slot or not GetMasterLootCandidate or not GiveMasterLoot then
+        return false
+    end
     for i = 1, 40 do
         local who = GetMasterLootCandidate(slot, i)
         if type(who) == "string" and who ~= "" then return true end
@@ -351,44 +814,51 @@ local function canGive(slot)
     return false
 end
 
--- Give: hands an item to `name`, or without one to the roller clicked on,
--- the player it is reserved for, or the winner of the rolls. What happened
--- is written down when the game takes the item off the corpse.
+-- Give: hands an item to `name`, or without one to the player clicked on,
+-- or the winner. What happened is written down when the game takes the
+-- item off the corpse.
 function Loot.give(item, name)
     item = item or picked
-    if not item then
+    if not live(item) then
         say("no item picked.")
         return false
     end
-    if not open then
+    if not mine then
+        say("only the master looter hands items out.")
+        return false
+    end
+    if item.state == "rolling" then
+        say(item.name .. " is still being rolled for.")
+        return false
+    end
+    if not open or not item.slot then
         say("open the corpse's loot to hand " .. item.name .. " out.")
         return false
     end
-    local how, roll = "pick", nil
-    local reserve = Loot.reserve(item.name)
     if not name and item == picked and chosen then name = chosen end
-    if not name and reserve and reserve.to ~= "" then name = reserve.to end
+    if not name and item.kind == "player" then name = item.to end
+    if not name and item.winner then name = item.winner.name end
     if not name then
-        local winner, tied = Loot.winner(item)
-        if winner then
-            name = winner.name
-        elseif #tied > 0 then
-            say(table.concat(tied, " and ") .. " are tied: have them roll " ..
-                    "again, or click one of them and press Give.")
-            return false
-        else
-            say(reserve and
-                    (item.name .. " is reserved with no name: /gh loot give " ..
-                        "<player>, or Keep.") or
-                    ("nobody has rolled for " .. item.name ..
-                        ": /gh loot give <player>, or Keep."))
-            return false
-        end
+        say(item.kind == "guild" and
+                (item.name .. " is reserved for the guild: Keep, or /gh " ..
+                    "loot give <player>.") or
+                (item.kind == "recipe" and
+                    (item.name .. ": click who is to learn it, or put it " ..
+                        "to a vendor roll.") or
+                    ("nobody has won " .. item.name .. ": Roll, Keep, or " ..
+                        "/gh loot give <player>.")))
+        return false
     end
-    if reserve and reserve.to ~= "" and key(reserve.to) == key(name) then
+    local how, roll = "pick", nil
+    local rolled = entry(item.rolls, name)
+    if item.kind == "player" and same(item.to, name) then
         how = "reserve"
-    elseif item.rolls[key(name)] then
-        how, roll = item.rolls[key(name)].spec, item.rolls[key(name)].roll
+    elseif rolled then
+        how, roll = rolled.spec, rolled.roll
+    elseif item.kind == "guild" then
+        how = "guild"
+    elseif item.kind == "recipe" then
+        how = "recipe"
     end
     if not canGive(item.slot) then
         say("the game will not let you hand out " .. item.name ..
@@ -412,62 +882,81 @@ function Loot.give(item, name)
 end
 
 -- Keep: the master looter takes the item.
-function Loot.keep(item) return Loot.give(item, shared.unitName("player")) end
-
-local HOW_WORDS = {reserve = "reserved", pick = nil}
+function Loot.keep(item) return Loot.give(item, me()) end
 
 -- "Item: Player (main spec 87)".
-function Loot.givenLine(entry)
-    local how = SPEC_WORDS[entry.how] and
-                    (SPEC_WORDS[entry.how] ..
-                        (entry.roll and (" " .. entry.roll) or "")) or
-                    HOW_WORDS[entry.how]
-    return entry.item .. ": " .. entry.to .. (how and (" (" .. how .. ")") or "")
+function Loot.givenLine(given)
+    local how = howWords(given.how, given.roll)
+    return given.item .. ": " .. given.to .. (how and (" (" .. how .. ")") or "")
+end
+
+local function result(item, to, how, roll)
+    item.state = "given"
+    item.winner = {name = to, how = how, roll = roll}
+    results[#results + 1] = {item = item.name, to = to, how = how, roll = roll}
+    if rolling == item then rolling = nil end
+    if picked == item then picked, chosen = nextItem(), nil end
 end
 
 -- The game has taken a slot's item off the corpse. When that is a give
 -- asked for here, it is written down and the group is told.
 function Loot.cleared(slot)
+    if not mine then return end
     local give = asked[slot]
     asked[slot] = nil
-    local gone
-    for i, item in ipairs(items) do
-        if item.slot == slot then gone = table.remove(items, i) end
+    local item
+    for _, have in ipairs(items) do
+        if have.slot == slot and live(have) then item = have end
     end
-    if gone then
-        if rolling == gone then rolling = nil end
-        if picked == gone then picked, chosen = items[1], nil end
+    if not item then return end
+    item.slot = nil
+    if not give then
+        -- Looted some other way.
+        item.state = "gone"
+        if rolling == item then rolling = nil end
+        if picked == item then picked, chosen = nextItem(), nil end
+        send("X", list, item.place)
+        Loot.refresh()
+        return
     end
-    if give then
-        local loot, guild = store()
-        local entry = {
-            item = give.item.name,
-            id = give.item.id,
-            to = give.to,
-            how = give.how,
-            roll = give.roll,
-            at = time(),
-            by = shared.unitName("player"),
-            event = guild and guild.raid and guild.raid.id or nil
-        }
-        loot.given[#loot.given + 1] = entry
-        while #loot.given > KEEP_GIVEN do table.remove(loot.given, 1) end
-        tell(give.item.link .. " goes to " .. give.to ..
-                 (entry.how == "reserve" and " (reserved)" or
-                     (SPEC_WORDS[entry.how] and
-                         (" (" .. SPEC_WORDS[entry.how] .. " " .. entry.roll ..
-                             ")") or "")) .. ".")
-        if shared.log then shared.log("Loot: " .. Loot.givenLine(entry) .. ".") end
+    local announced = item.winner
+    result(item, give.to, give.how, give.roll)
+    local loot, guild = store()
+    local given = {
+        item = item.name,
+        id = item.id,
+        to = give.to,
+        how = give.how,
+        roll = give.roll,
+        at = time(),
+        by = me(),
+        event = guild and guild.raid and guild.raid.id or nil
+    }
+    loot.given[#loot.given + 1] = given
+    while #loot.given > KEEP_GIVEN do table.remove(loot.given, 1) end
+    -- The winner has been named already; anyone else is news.
+    if not (announced and same(announced.name, give.to) and BOUND[give.how]) then
+        local how = howWords(give.how, give.roll)
+        tell(item.link .. " goes to " .. give.to ..
+                 (how and (" (" .. how .. ")") or "") .. ".")
     end
+    send("G", list, item.place, give.to, give.how, give.roll or "")
+    if shared.log then shared.log("Loot: " .. Loot.givenLine(given) .. ".") end
     Loot.refresh()
 end
 
 function Loot.opened()
+    -- Only the copy that can hand the loot out reads it; the others are
+    -- sent the list.
+    local can = false
+    for slot = 1, (GetNumLootItems and GetNumLootItems() or 0) do
+        if canGive(slot) then can = true end
+    end
+    if not can then return end
     open = true
     asked = {}
     Loot.read()
-    -- The window opens by itself only for whoever can hand the loot out.
-    if #items > 0 and canGive(items[1].slot) then
+    if nextItem() then
         Loot.show()
     else
         Loot.refresh()
@@ -478,6 +967,117 @@ function Loot.closed()
     open = false
     asked = {}
     Loot.refresh()
+end
+
+---------------------------------------------------------------------------
+-- Hearing the looter's copy
+---------------------------------------------------------------------------
+
+local function number(text) return tonumber(text) end
+
+-- The item at a place in the looter's list, made if this copy has not
+-- been told of it.
+local function placed(place, link)
+    place = number(place)
+    if not place then return nil end
+    local item = items[place]
+    if not item and link and link ~= "" then
+        item = fresh(place, link)
+        item.quality = about(nil, link)
+        -- Places not heard of yet are filled in as they come.
+        for i = #items + 1, place - 1 do
+            items[i] = {
+                place = i, link = "", name = "?", kind = "roll",
+                state = "gone", rolls = {}, passed = {}, count = 0
+            }
+        end
+        items[place] = item
+    end
+    return item
+end
+
+-- A message from another copy of the addon in the group.
+function Loot.message(message, sender)
+    if type(message) ~= "string" or type(sender) ~= "string" then return end
+    if same(sender, me()) and key(sender) == key(me()) then return end
+    local parts = {}
+    for part in (message .. "\t"):gmatch("(.-)\t") do parts[#parts + 1] = part end
+    local kind, id = parts[1], parts[2]
+    if kind == "P" then
+        -- A raider passes: only the looter's copy counts them.
+        if mine and id == list and rolling and rolling.place == number(parts[3]) then
+            rolling.passed[key(sender)] = true
+            Loot.tick()
+            Loot.refresh()
+        end
+        return
+    end
+    -- Everything else is the looter's to say.
+    local master = masterLooter()
+    if not master or not same(master, sender) then return end
+    if id ~= list then
+        if kind ~= "I" and kind ~= "S" then return end
+        items, list, looter, mine = {}, id, shared.shortName(sender), false
+        picked, rolling, chosen = nil, nil, nil
+    end
+    if mine then return end
+    if kind == "I" then
+        local item = placed(parts[3], parts[7])
+        if not item then return end
+        item.link, item.name = parts[7], parts[7]:match("%[(.-)%]") or parts[7]
+        item.kind, item.to = parts[5], parts[6] ~= "" and parts[6] or nil
+        if item.state == "gone" then item.state = "waiting" end
+        if not live(picked) then picked = nextItem() end
+        Loot.show()
+    elseif kind == "S" then
+        local item = placed(parts[3], parts[7])
+        if not item then return end
+        local tiers, only = {}, nil
+        for spec in (parts[5] or ""):gmatch("[^,]+") do tiers[spec] = true end
+        for name in (parts[6] or ""):gmatch("[^,]+") do
+            only = only or {}
+            only[key(name)] = name
+        end
+        begin(item, tiers, only, number(parts[4]) or SECONDS)
+        picked = item
+        Loot.show()
+    elseif kind == "E" then
+        local item = placed(parts[3])
+        if not item then return end
+        decide(item, parts[4] ~= "" and
+                   {name = parts[4], how = parts[5], roll = number(parts[6])} or
+                   nil)
+    elseif kind == "G" then
+        local item = placed(parts[3])
+        if not item then return end
+        result(item, parts[4], parts[5], number(parts[6]))
+    elseif kind == "X" then
+        local item = placed(parts[3])
+        if not item then return end
+        item.state = "gone"
+        if rolling == item then rolling = nil end
+        if picked == item then picked = nextItem() end
+    end
+    Loot.refresh()
+end
+
+-- Listens on this prefix as well as Share.lua's.
+local listen, addonMessage = shared.listen, shared.addonMessage
+function shared.listen()
+    if listen then listen() end
+    local register = C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix or
+                         RegisterAddonMessagePrefix
+    if type(register) == "function" then pcall(register, PREFIX) end
+end
+
+function shared.addonMessage(prefix, message, channel, sender)
+    if prefix == PREFIX then
+        if channel == "RAID" or channel == "PARTY" then
+            Loot.message(message, sender)
+        end
+    elseif addonMessage then
+        addonMessage(prefix, message, channel, sender)
+    end
 end
 
 ---------------------------------------------------------------------------
@@ -588,9 +1188,9 @@ end
 ---------------------------------------------------------------------------
 
 local window
-local WIDTH, LINE = 420, 18
--- At most this many items, and this many rolls for the picked one, show.
-local ITEM_LINES, ROLL_LINES = 12, 12
+local WIDTH, LINE = 440, 18
+-- At most this many items, rolls and results show.
+local ITEM_LINES, ROLL_LINES, RESULT_LINES = 12, 12, 10
 
 -- The game's colour for an item's quality, as text colour codes.
 local QUALITY = {
@@ -598,18 +1198,35 @@ local QUALITY = {
     [4] = "ffa335ee", [5] = "ffff8000"
 }
 
+local function left(item)
+    return math.max(0, (item.deadline or 0) - time())
+end
+
 -- What an item's line says: its name in its quality's colour, then where
 -- it stands.
 function Loot.itemText(item)
-    local reserve = Loot.reserve(item.name)
     local rolls = #Loot.sorted(item)
     local note
-    if reserve then
-        note = reserve.to ~= "" and ("reserved for " .. reserve.to) or "reserved"
-    elseif rolling == item then
-        note = "rolling, " .. rolls .. " so far"
-    elseif rolls > 0 then
-        note = rolls .. (rolls == 1 and " roll" or " rolls")
+    if item.state == "given" then
+        local how = howWords(item.winner.how, item.winner.roll)
+        note = "given to " .. item.winner.name ..
+                   (how and (" (" .. how .. ")") or "")
+    elseif item.state == "gone" then
+        note = "looted"
+    elseif item.state == "rolling" then
+        note = "rolling, " .. left(item) .. "s, " .. rolls ..
+                   (rolls == 1 and " roll" or " rolls")
+    elseif item.state == "decided" then
+        note = item.winner and
+                   ("won by " .. item.winner.name .. " (" ..
+                       (howWords(item.winner.how, item.winner.roll) or "picked") ..
+                       ")") or "nobody rolled"
+    elseif item.kind == "player" then
+        note = "reserved for " .. (item.to or "?")
+    elseif item.kind == "guild" then
+        note = "reserved for the guild"
+    elseif item.kind == "recipe" then
+        note = "recipe" .. (item.profession and (", " .. item.profession) or "")
     end
     return "|c" .. (QUALITY[item.quality or 1] or QUALITY[1]) .. item.name ..
                "|r" .. (note and ("  " .. note) or "")
@@ -617,18 +1234,63 @@ end
 
 -- What a roll's line says: "87  Jaina  main spec".
 function Loot.rollText(roll)
-    return roll.roll .. "  " .. roll.name .. "  " .. SPEC_WORDS[roll.spec]
+    return roll.roll .. "  " .. roll.name .. "  " .. WORDS[roll.spec]
 end
 
 -- The line under the title.
 function Loot.summary()
+    local waiting = 0
+    for _, item in ipairs(items) do if live(item) then waiting = waiting + 1 end end
     if #items == 0 then
-        return open and "Nothing here to hand out." or
-                   "No loot open. Open a corpse's loot to hand it out."
+        return "No loot yet. The master looter's drops show here."
     end
-    return #items .. (#items == 1 and " item" or " items") ..
-               (rolling and (". Rolling for " .. rolling.name .. ".") or ".") ..
-               (open and "" or " The loot is closed: open it to give.")
+    if rolling then
+        return "Rolling for " .. rolling.name .. ": " .. left(rolling) ..
+                   " seconds left" ..
+                   (rolling.only and
+                       (", between " ..
+                           table.concat(names(rolling.only), " and ")) or "") ..
+                   "."
+    end
+    return (waiting == 0 and "Everything has been handed out." or
+               (waiting .. (waiting == 1 and " item" or " items") ..
+                   " to hand out.")) ..
+               ((mine and waiting > 0 and not open) and
+                   " The loot is closed: open it to give." or "") ..
+               ((not mine and looter) and (" Looter: " .. looter .. ".") or "")
+end
+
+-- The results panel: who won what, and how, newest first.
+function Loot.resultsText()
+    if #results == 0 then return "Nothing handed out yet." end
+    local lines = {}
+    for i = #results, math.max(1, #results - RESULT_LINES + 1), -1 do
+        local won = results[i]
+        local how = howWords(won.how, won.roll)
+        lines[#lines + 1] = "|cffffd100" .. won.to .. "|r  " .. won.item ..
+                                (how and ("  |cff9ca3af" .. how .. "|r") or "")
+    end
+    if #results > RESULT_LINES then
+        lines[#lines + 1] = "and " .. (#results - RESULT_LINES) .. " more."
+    end
+    return table.concat(lines, "\n")
+end
+
+local function resultsShown()
+    return not (MankriksFluffersDB and MankriksFluffersDB.lootResultsHidden)
+end
+
+-- Which roll buttons this player has for the item being rolled for.
+function Loot.choices()
+    local item = rolling
+    if not item or item.answered or entry(item.rolls, me()) then return {} end
+    if item.only and not entry(item.only, me()) then return {} end
+    local choices = {}
+    for _, spec in ipairs({"ms", "os", "vendor"}) do
+        if item.tiers[spec] then choices[#choices + 1] = spec end
+    end
+    choices[#choices + 1] = "pass"
+    return choices
 end
 
 local function fill(texture, r, g, b, a)
@@ -640,7 +1302,7 @@ local function fill(texture, r, g, b, a)
     end
 end
 
--- A line that can be clicked and marked: an item, or a roll.
+-- A line that can be clicked and marked: an item, a roll, a crafter.
 local function line(parent, onClick)
     local l = CreateFrame("Button", nil, parent)
     l:SetSize(WIDTH - 24, LINE)
@@ -658,6 +1320,10 @@ local function line(parent, onClick)
     end)
     return l
 end
+
+local CHOICE_WORDS = {
+    ms = "Main spec", os = "Off spec", vendor = "Vendor", pass = "Pass"
+}
 
 local function build()
     local f = CreateFrame("Frame", "MankriksFluffersLoot", UIParent,
@@ -691,13 +1357,16 @@ local function build()
     f.heading = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     f.heading:SetWidth(WIDTH - 24)
     f.heading:SetJustifyH("LEFT")
-    f.hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    f.hint:SetWidth(WIDTH - 24)
-    f.hint:SetJustifyH("LEFT")
+    f.resultsHeading = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    f.resultsHeading:SetText("Winners")
+    f.results = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    f.results:SetWidth(WIDTH - 24)
+    f.results:SetJustifyH("LEFT")
+    if f.results.SetSpacing then f.results:SetSpacing(3) end
 
-    local function button(label, onClick)
+    local function button(label, width, onClick)
         local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-        b:SetSize(74, 22)
+        b:SetSize(width, 22)
         b:SetText(label)
         b:SetScript("OnClick", function()
             onClick()
@@ -705,22 +1374,50 @@ local function build()
         end)
         return b
     end
-    f.roll = button("Roll", function() Loot.start() end)
-    local row = {
-        f.roll, button("Give", function() Loot.give() end),
-        button("Keep", function() Loot.keep() end),
-        button("Report", function() Loot.report() end),
-        button("Close", function() f:Hide() end)
-    }
-    for i, b in ipairs(row) do
-        b:SetPoint("BOTTOMLEFT", 12 + (i - 1) * 80, 12)
+    -- Every raider's: a button for each answer.
+    f.choices = {}
+    for _, spec in ipairs({"ms", "os", "vendor", "pass"}) do
+        f.choices[spec] = button(CHOICE_WORDS[spec], 96,
+                                 function() Loot.answer(spec) end)
     end
+    -- The looter's.
+    f.roll = button("Roll", 64, function() Loot.start() end)
+    f.vendor = button("Vendor", 64, function() Loot.start(nil, "vendor") end)
+    f.give = button("Give", 64, function() Loot.give() end)
+    f.keep = button("Keep", 64, function() Loot.keep() end)
+    f.less = button("-", 22, function() Loot.setSeconds(seconds() - 5) end)
+    f.more = button("+", 22, function() Loot.setSeconds(seconds() + 5) end)
+    f.time = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.masters = {f.roll, f.vendor, f.give, f.keep, f.less, f.more}
+    -- Everyone's.
+    f.toggle = button("Hide winners", 110, function()
+        if MankriksFluffersDB then
+            MankriksFluffersDB.lootResultsHidden =
+                not MankriksFluffersDB.lootResultsHidden or nil
+        end
+    end)
+    f.report = button("Report", 70, function() Loot.report() end)
+    f.close = button("Close", 70, function() f:Hide() end)
+
+    -- The countdown moves on while the window is open.
+    local since = 0
+    f:SetScript("OnUpdate", function(_, elapsed)
+        since = since + (elapsed or 0)
+        if since >= 0.5 then
+            since = 0
+            if rolling then
+                Loot.tick()
+                Loot.refresh()
+            end
+        end
+    end)
     return f
 end
 
 local function draw(f)
     local y = 48
-    for i = 1, math.min(#items, ITEM_LINES) do
+    local shown = math.min(#items, ITEM_LINES)
+    for i = 1, shown do
         local item = items[i]
         local l = f.items[i]
         if not l then
@@ -738,47 +1435,139 @@ local function draw(f)
         l:Show()
         y = y + LINE
     end
-    for i = math.min(#items, ITEM_LINES) + 1, #f.items do f.items[i]:Hide() end
+    for i = shown + 1, #f.items do f.items[i]:Hide() end
 
-    local rolls = Loot.sorted(picked)
+    -- Under the items: the picked one's rolls, or for a recipe on the
+    -- looter's copy, who could learn it.
+    local lines, text = {}, nil
     f.heading:ClearAllPoints()
     if picked then
+        local crafters = (mine and picked.kind == "recipe" and
+                             #Loot.sorted(picked) == 0 and live(picked)) and
+                             Loot.crafters(picked) or nil
+        if crafters then
+            for i, crafter in ipairs(crafters) do
+                lines[i] = {
+                    name = crafter.name,
+                    text = Loot.crafterText(picked, crafter)
+                }
+            end
+            text = #lines > 0 and ("Who can learn " .. picked.name) or
+                       ("Nobody here is known to have " ..
+                           (picked.profession or "the profession") .. " for " ..
+                           picked.name)
+        else
+            for i, roll in ipairs(Loot.sorted(picked)) do
+                lines[i] = {name = roll.name, text = Loot.rollText(roll)}
+            end
+            text = #lines > 0 and ("Rolls for " .. picked.name) or
+                       ("No rolls for " .. picked.name .. " yet")
+        end
         y = y + 8
         f.heading:SetPoint("TOPLEFT", 12, -y)
-        f.heading:SetText(#rolls > 0 and ("Rolls for " .. picked.name) or
-                              ("No rolls for " .. picked.name .. " yet"))
+        f.heading:SetText(text)
         f.heading:Show()
         y = y + LINE
     else
         f.heading:Hide()
     end
-    for i = 1, math.min(#rolls, ROLL_LINES) do
+    shown = math.min(#lines, ROLL_LINES)
+    for i = 1, shown do
         local l = f.rolls[i]
         if not l then
-            -- A click picks who Give hands the item to; again, unpicks.
+            -- The looter clicks a player to hand the item to them; again,
+            -- unpicks.
             l = line(f, function(self)
-                chosen = chosen ~= self.roll.name and self.roll.name or nil
+                if not mine then return end
+                chosen = chosen ~= self.name and self.name or nil
             end)
             f.rolls[i] = l
         end
-        l.roll = rolls[i]
+        l.name = lines[i].name
         l:ClearAllPoints()
         l:SetPoint("TOPLEFT", 12, -y)
-        l.text:SetText(Loot.rollText(rolls[i]))
-        if chosen == rolls[i].name then l.mark:Show() else l.mark:Hide() end
+        l.text:SetText(lines[i].text)
+        if mine and chosen == lines[i].name then
+            l.mark:Show()
+        else
+            l.mark:Hide()
+        end
         l:Show()
         y = y + LINE
     end
-    for i = math.min(#rolls, ROLL_LINES) + 1, #f.rolls do f.rolls[i]:Hide() end
+    for i = shown + 1, #f.rolls do f.rolls[i]:Hide() end
 
-    y = y + 8
-    f.hint:ClearAllPoints()
-    f.hint:SetPoint("TOPLEFT", 12, -y)
-    f.hint:SetText("Roll asks for /roll 100 (main spec) or /roll 99 (off " ..
-                       "spec). Give hands the item to the winner, or to " ..
-                       "the roller you clicked. Keep takes it yourself.")
-    f.roll:SetText(rolling and rolling == picked and "Reroll" or "Roll")
-    f:SetHeight(y + 36 + 44)
+    -- The answers this player can still give.
+    local choices, x = Loot.choices(), 12
+    for _, b in pairs(f.choices) do b:Hide() end
+    if #choices > 0 then
+        y = y + 8
+        for _, spec in ipairs(choices) do
+            local b = f.choices[spec]
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", x, -y)
+            b:Show()
+            x = x + 102
+        end
+        y = y + 26
+    end
+
+    -- The looter's controls.
+    for _, b in ipairs(f.masters) do b:Hide() end
+    f.time:Hide()
+    if mine then
+        y = y + 8
+        x = 12
+        for _, b in ipairs({f.roll, f.vendor, f.give, f.keep}) do
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", x, -y)
+            b:Show()
+            x = x + 68
+        end
+        f.less:ClearAllPoints()
+        f.less:SetPoint("TOPLEFT", x + 8, -y)
+        f.less:Show()
+        f.time:ClearAllPoints()
+        f.time:SetPoint("TOPLEFT", x + 36, -(y + 5))
+        f.time:SetText(seconds() .. "s")
+        f.time:Show()
+        f.more:ClearAllPoints()
+        f.more:SetPoint("TOPLEFT", x + 70, -y)
+        f.more:Show()
+        f.roll:SetText((picked and picked.kind ~= "roll") and "Announce" or
+                           "Roll")
+        y = y + 26
+    end
+
+    -- The winners panel, which folds away.
+    f.resultsHeading:ClearAllPoints()
+    f.results:ClearAllPoints()
+    if resultsShown() then
+        y = y + 10
+        f.resultsHeading:SetPoint("TOPLEFT", 12, -y)
+        f.resultsHeading:Show()
+        y = y + LINE
+        local written = Loot.resultsText()
+        f.results:SetPoint("TOPLEFT", 12, -y)
+        f.results:SetText(written)
+        f.results:Show()
+        local count = select(2, written:gsub("\n", "\n")) + 1
+        local height = f.results.GetStringHeight and f.results:GetStringHeight() or
+                           0
+        y = y + math.max(height, count * 15)
+    else
+        f.resultsHeading:Hide()
+        f.results:Hide()
+    end
+    f.toggle:SetText(resultsShown() and "Hide winners" or "Show winners")
+
+    f.toggle:ClearAllPoints()
+    f.toggle:SetPoint("BOTTOMLEFT", 12, 12)
+    f.report:ClearAllPoints()
+    f.report:SetPoint("BOTTOMLEFT", 128, 12)
+    f.close:ClearAllPoints()
+    f.close:SetPoint("BOTTOMRIGHT", -12, 12)
+    f:SetHeight(y + 12 + 44)
 end
 
 function Loot.refresh()
@@ -788,7 +1577,8 @@ function Loot.refresh()
     if not ok and not window.failed then
         window.failed = true
         say("the loot window could not be drawn (" .. tostring(problem) ..
-                "). /gh loot roll, give and keep do the same from chat.")
+                "). /gh loot roll, give, keep and the /roll numbers still " ..
+                "work from chat.")
     end
 end
 
@@ -796,8 +1586,11 @@ function Loot.show()
     if not window then
         local ok, built = pcall(build)
         if not ok or not built then
-            say("the loot window could not be made on this client. /gh " ..
-                    "loot roll, give and keep work from chat.")
+            if not Loot.windowFailed then
+                Loot.windowFailed = true
+                say("the loot window could not be made on this client. /gh " ..
+                        "loot roll, give and keep work from chat.")
+            end
             return
         end
         window = built
@@ -806,26 +1599,24 @@ function Loot.show()
     window:Show()
 end
 
+-- The countdown the looter's rolls run for.
+function Loot.setSeconds(value)
+    value = math.floor(tonumber(value) or SECONDS)
+    value = math.max(LEAST, math.min(MOST, value))
+    if MankriksFluffersDB then MankriksFluffersDB.lootSeconds = value end
+    return value
+end
+
 ---------------------------------------------------------------------------
 -- /gh loot
 ---------------------------------------------------------------------------
-
--- An item on the corpse by its place in the list or part of its name.
-local function find(words)
-    if words == "" then return picked end
-    local number = tonumber(words)
-    if number then return items[number] end
-    for _, item in ipairs(items) do
-        if item.name:lower():find(words:lower(), 1, true) then return item end
-    end
-end
 
 function Loot.command(rest)
     rest = (rest or ""):gsub("^%s+", ""):gsub("%s+$", "")
     local word, more = rest:match("^(%S*)%s*(.*)$")
     word = word:lower()
     if word == "" then
-        if open then Loot.read() end
+        if open and mine then Loot.read() end
         Loot.show()
     elseif word == "reserve" then
         Loot.setReserve(more)
@@ -846,12 +1637,12 @@ function Loot.command(rest)
             for _, text in ipairs(lines) do say("  " .. text) end
         end
     elseif word == "roll" then
-        local item = find(more)
-        if item then
-            Loot.start(item)
-        else
-            say("nothing called " .. more .. " is on the corpse.")
-        end
+        local how = more:lower()
+        Loot.start(nil, (how == "vendor" or how == "open") and how or nil)
+    elseif word == "end" then
+        Loot.finish()
+    elseif word == "ms" or word == "os" or word == "vendor" or word == "pass" then
+        Loot.answer(word)
     elseif word == "give" then
         if more == "" then
             Loot.give()
@@ -860,14 +1651,17 @@ function Loot.command(rest)
         end
     elseif word == "keep" then
         Loot.keep()
+    elseif word == "time" then
+        say("rolls run for " .. Loot.setSeconds(more ~= "" and more or seconds()) ..
+                " seconds.")
     elseif word == "report" then
         Loot.report(more)
     else
-        say("/gh loot opens the loot window. /gh loot reserve <item> = " ..
-                "<player> sets a hard reserve; unreserve <item> drops one; " ..
-                "reserves lists them (post tells the raid, clear forgets " ..
-                "them). /gh loot roll, give <player> and keep act on the " ..
-                "picked item. /gh loot report shows what was handed out.")
+        say("/gh loot opens the loot window. Raiders: /gh loot ms, os, " ..
+                "vendor or pass answer the roll. Looter: /gh loot roll " ..
+                "(vendor, open), end, give <player>, keep, time <seconds>; " ..
+                "reserve <item> = <player or guild>, unreserve <item>, " ..
+                "reserves (post, clear); report (raid, guild).")
     end
     Loot.refresh()
 end

@@ -161,22 +161,27 @@ local function group(real)
     local list = {}
     if IsInRaid and IsInRaid() and GetRaidRosterInfo then
         for i = 1, (GetNumGroupMembers and GetNumGroupMembers() or 0) do
-            local name, rank, _, _, _, _, _, online, _, _, isLooter =
+            local name, rank, _, _, _, class, _, online, _, _, isLooter =
                 GetRaidRosterInfo(i)
             if type(name) == "string" and name ~= "" then
                 list[#list + 1] = {
                     name = name,
                     online = online ~= false,
                     looter = isLooter and true or false,
-                    leader = rank == 2
+                    leader = rank == 2,
+                    class = class
                 }
             end
         end
         return list
     end
+    local function classOf(unit)
+        return UnitClass and select(2, UnitClass(unit)) or nil
+    end
     list[1] = {
         name = me(),
         online = true,
+        class = classOf("player"),
         leader = UnitIsGroupLeader and UnitIsGroupLeader("player") and true or
             false
     }
@@ -186,6 +191,7 @@ local function group(real)
             list[#list + 1] = {
                 name = name,
                 online = true,
+                class = classOf("party" .. i),
                 leader = UnitIsGroupLeader and UnitIsGroupLeader("party" .. i) and
                     true or false
             }
@@ -592,7 +598,9 @@ local function begin(item, tiers, only, time_)
     item.state = "rolling"
     item.rolls, item.passed, item.count = {}, {}, 0
     item.tiers, item.only = tiers, only
-    item.deadline = time() + time_
+    item.deadline, item.length = time() + time_, time_
+    -- For the bar, which moves more smoothly than whole seconds.
+    item.ends = GetTime and (GetTime() + time_) or nil
     item.winner, item.answered = nil, nil
     item.round = (item.round or 0) + 1
     rolling = item
@@ -820,6 +828,19 @@ function Loot.crafters(item)
         return a.name < b.name
     end)
     return found
+end
+
+-- The same without the name, for the right of a crafter's row: green for
+-- one who could learn it.
+function Loot.crafterNote(item, crafter)
+    local skill = (item.profession or "") ..
+                      (crafter.skill > 1 and (" " .. crafter.skill) or "")
+    if crafter.knows == true then
+        return "|cff9ca3af" .. skill .. "  knows it|r"
+    elseif crafter.knows == false then
+        return skill .. "  |cff4ade80does not know it|r"
+    end
+    return skill .. "  |cff9ca3afrecipes not heard|r"
 end
 
 -- "Jaina  Tailoring 300  does not know it".
@@ -1261,7 +1282,10 @@ end
 ---------------------------------------------------------------------------
 
 local window
-local WIDTH, LINE = 440, 18
+local classColours, tinted
+local WIDTH, LINE = 480, 20
+-- How tall an item's row is, and how wide a name's column.
+local ITEM, NAME = 26, 220
 -- At most this many items, rolls and results show.
 local ITEM_LINES, ROLL_LINES, RESULT_LINES = 12, 12, 10
 
@@ -1271,38 +1295,88 @@ local QUALITY = {
     [4] = "ffa335ee", [5] = "ffff8000"
 }
 
+local TIER_COLOUR = {ms = "ff4ade80", os = "ff60a5fa", vendor = "ff9ca3af"}
+
 local function left(item)
     return math.max(0, (item.deadline or 0) - time())
 end
 
--- What an item's line says: its name in its quality's colour, then where
--- it stands.
-function Loot.itemText(item)
+-- The colour of each group member's class, by name and by first name.
+function classColours()
+    local colours = {}
+    if type(RAID_CLASS_COLORS) ~= "table" then return colours end
+    for _, member in ipairs(group()) do
+        local c = member.class and RAID_CLASS_COLORS[member.class]
+        if c then
+            local code = string.format("ff%02x%02x%02x", c.r * 255, c.g * 255,
+                                       c.b * 255)
+            colours[key(member.name)] = code
+            colours[first(member.name)] = colours[first(member.name)] or code
+        end
+    end
+    return colours
+end
+
+-- A player's name in their class's colour, or in `plain` when the class
+-- is not known.
+function tinted(name, colours, plain)
+    local code = colours and (colours[key(name)] or colours[first(name)]) or
+                     plain
+    return code and ("|c" .. code .. name .. "|r") or name
+end
+
+-- An item's icon: the game's, or a question mark until it is known.
+function Loot.icon(item)
+    if item.icon then return item.icon end
+    local icon
+    if (item.id or 0) > 0 then
+        if C_Item and C_Item.GetItemIconByID then
+            icon = C_Item.GetItemIconByID(item.id)
+        elseif GetItemIcon then
+            icon = GetItemIcon(item.id)
+        end
+    end
+    return icon or "Interface\\Icons\\INV_Misc_QuestionMark"
+end
+
+-- An item's name in its quality's colour.
+function Loot.itemName(item)
+    return "|c" .. (QUALITY[item.quality or 1] or QUALITY[1]) .. item.name .. "|r"
+end
+
+-- Where an item stands, for the right of its row. With `colours`, names
+-- are in their class's colour and a roll under way is in gold.
+function Loot.itemNote(item, colours)
     local rolls = #Loot.sorted(item)
-    local note
+    local function who(name) return tinted(name, colours) end
     if item.state == "given" then
         local how = howWords(item.winner.how, item.winner.roll)
-        note = "given to " .. item.winner.name ..
+        return "given to " .. who(item.winner.name) ..
                    (how and (" (" .. how .. ")") or "")
     elseif item.state == "gone" then
-        note = "looted"
+        return "looted"
     elseif item.state == "rolling" then
-        note = "rolling, " .. left(item) .. "s, " .. rolls ..
-                   (rolls == 1 and " roll" or " rolls")
+        local note = "rolling, " .. left(item) .. "s, " .. rolls ..
+                         (rolls == 1 and " roll" or " rolls")
+        return colours and ("|cffffd100" .. note .. "|r") or note
     elseif item.state == "decided" then
-        note = item.winner and
-                   ("won by " .. item.winner.name .. " (" ..
+        return item.winner and
+                   ("won by " .. who(item.winner.name) .. " (" ..
                        (howWords(item.winner.how, item.winner.roll) or "picked") ..
                        ")") or "nobody rolled"
     elseif item.kind == "player" then
-        note = "reserved for " .. (item.to or "?")
+        return "reserved for " .. who(item.to or "?")
     elseif item.kind == "guild" then
-        note = "reserved for the guild"
+        return "reserved for the guild"
     elseif item.kind == "recipe" then
-        note = "recipe" .. (item.profession and (", " .. item.profession) or "")
+        return "recipe" .. (item.profession and (", " .. item.profession) or "")
     end
-    return "|c" .. (QUALITY[item.quality or 1] or QUALITY[1]) .. item.name ..
-               "|r" .. (note and ("  " .. note) or "")
+end
+
+-- An item in one line: its name, then where it stands.
+function Loot.itemText(item)
+    local note = Loot.itemNote(item)
+    return Loot.itemName(item) .. (note and ("  " .. note) or "")
 end
 
 -- What a roll's line says: "87  Jaina  main spec".
@@ -1334,13 +1408,14 @@ function Loot.summary()
 end
 
 -- The results panel: who won what, and how, newest first.
-function Loot.resultsText()
+function Loot.resultsText(colours)
     if #results == 0 then return "Nothing handed out yet." end
     local lines = {}
     for i = #results, math.max(1, #results - RESULT_LINES + 1), -1 do
         local won = results[i]
         local how = howWords(won.how, won.roll)
-        lines[#lines + 1] = "|cffffd100" .. won.to .. "|r  " .. won.item ..
+        lines[#lines + 1] = tinted(won.to, colours, "ffffd100") .. "  " ..
+                                won.item ..
                                 (how and ("  |cff9ca3af" .. how .. "|r") or "")
     end
     if #results > RESULT_LINES then
@@ -1375,18 +1450,45 @@ local function fill(texture, r, g, b, a)
     end
 end
 
--- A line that can be clicked and marked: an item, a roll, a crafter.
-local function line(parent, onClick)
+-- A row that can be clicked and marked: an item, a roll, a crafter. From
+-- the left: an icon (items), a number (rolls), the name, and at the right
+-- a note.
+local function line(parent, height, onClick)
     local l = CreateFrame("Button", nil, parent)
-    l:SetSize(WIDTH - 24, LINE)
+    l:SetSize(WIDTH - 24, height)
     l.mark = l:CreateTexture(nil, "BACKGROUND")
     l.mark:SetAllPoints(l)
-    fill(l.mark, 0.3, 0.6, 1, 0.4)
+    fill(l.mark, 0.3, 0.6, 1, 0.35)
+    -- The best roll so far.
+    l.lead = l:CreateTexture(nil, "BACKGROUND")
+    l.lead:SetAllPoints(l)
+    fill(l.lead, 1, 0.82, 0, 0.14)
+    l.lead:Hide()
+    if l.SetHighlightTexture then
+        l:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight",
+                              "ADD")
+    end
+    l.icon = l:CreateTexture(nil, "ARTWORK")
+    l.icon:SetSize(height - 4, height - 4)
+    l.icon:SetPoint("LEFT", 2, 0)
+    -- Without the icon's own border.
+    if l.icon.SetTexCoord then l.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
+    l.icon:Hide()
+    l.number = l:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    l.number:SetPoint("LEFT", 2, 0)
+    l.number:SetWidth(30)
+    l.number:SetJustifyH("RIGHT")
     l.text = l:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    l.text:SetPoint("LEFT", 4, 0)
-    l.text:SetWidth(WIDTH - 32)
+    l.text:SetPoint("LEFT", 40, 0)
+    l.text:SetWidth(NAME)
     l.text:SetJustifyH("LEFT")
-    if l.text.SetWordWrap then l.text:SetWordWrap(false) end
+    l.note = l:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    l.note:SetPoint("RIGHT", -6, 0)
+    l.note:SetWidth(WIDTH - 24 - 40 - NAME - 10)
+    l.note:SetJustifyH("RIGHT")
+    for _, text in ipairs({l.text, l.note}) do
+        if text.SetWordWrap then text:SetWordWrap(false) end
+    end
     l:SetScript("OnClick", function(self)
         onClick(self)
         Loot.refresh()
@@ -1394,9 +1496,56 @@ local function line(parent, onClick)
     return l
 end
 
+-- Hovering over an item shows what the game says of it.
+local function itemTip(self)
+    local item = self.item
+    if not item or type(GameTooltip) ~= "table" then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    local link = (item.id or 0) > 0 and item.link:match("|H(.-)|h")
+    if link then
+        GameTooltip:SetHyperlink(link)
+    else
+        GameTooltip:SetText(item.name)
+        if demo then
+            GameTooltip:AddLine("A made-up item for the demo.", 1, 1, 1)
+        end
+    end
+    GameTooltip:Show()
+end
+
+local function hideTip()
+    if type(GameTooltip) == "table" then GameTooltip:Hide() end
+end
+
 local CHOICE_WORDS = {
     ms = "Main spec", os = "Off spec", vendor = "Vendor", pass = "Pass"
 }
+
+-- The countdown: a bar that empties, green, then yellow, then red.
+local function drawBar(f)
+    local item = rolling
+    if not item then
+        f.bar:Hide()
+        return
+    end
+    local length = math.max(1, item.length or seconds())
+    local remaining = left(item)
+    if item.ends and GetTime then
+        remaining = math.max(0, math.min(length, item.ends - GetTime()))
+    end
+    local part = remaining / length
+    f.bar:SetMinMaxValues(0, length)
+    f.bar:SetValue(remaining)
+    if part > 0.5 then
+        f.bar:SetStatusBarColor(0.2, 0.75, 0.3)
+    elseif part > 0.2 then
+        f.bar:SetStatusBarColor(0.95, 0.75, 0.15)
+    else
+        f.bar:SetStatusBarColor(0.9, 0.25, 0.2)
+    end
+    f.bar.text:SetText(item.name .. "  " .. math.ceil(remaining) .. "s")
+    f.bar:Show()
+end
 
 local function build()
     local f = CreateFrame("Frame", "MankriksFluffersLoot", UIParent,
@@ -1418,13 +1567,41 @@ local function build()
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
 
+    -- A darker strip behind the title.
+    local strip = f:CreateTexture(nil, "BORDER")
+    strip:SetPoint("TOPLEFT", 5, -5)
+    strip:SetPoint("TOPRIGHT", -5, -5)
+    strip:SetHeight(22)
+    fill(strip, 0, 0, 0, 0.45)
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("TOPLEFT", 12, -10)
     title:SetText("Loot")
+    -- Who is handing out, or that this is the demo.
+    f.tag = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.tag:SetPoint("TOPRIGHT", -12, -11)
     f.status = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.status:SetPoint("TOPLEFT", 12, -28)
+    f.status:SetPoint("TOPLEFT", 12, -32)
     f.status:SetWidth(WIDTH - 24)
     f.status:SetJustifyH("LEFT")
+
+    f.bar = CreateFrame("StatusBar", nil, f)
+    f.bar:SetSize(WIDTH - 24, 16)
+    f.bar:SetPoint("TOPLEFT", 12, -48)
+    f.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    local behind = f.bar:CreateTexture(nil, "BACKGROUND")
+    behind:SetAllPoints(f.bar)
+    fill(behind, 0, 0, 0, 0.5)
+    f.bar.text = f.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.bar.text:SetPoint("CENTER", 0, 0)
+    f.bar:Hide()
+
+    -- Thin lines between the window's parts.
+    f.rules = {}
+    for i = 1, 3 do
+        f.rules[i] = f:CreateTexture(nil, "ARTWORK")
+        f.rules[i]:SetSize(WIDTH - 24, 1)
+        fill(f.rules[i], 1, 1, 1, 0.15)
+    end
 
     f.items, f.rolls = {}, {}
     f.heading = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -1450,14 +1627,14 @@ local function build()
     -- Every raider's: a button for each answer.
     f.choices = {}
     for _, spec in ipairs({"ms", "os", "vendor", "pass"}) do
-        f.choices[spec] = button(CHOICE_WORDS[spec], 96,
+        f.choices[spec] = button(CHOICE_WORDS[spec], 108,
                                  function() Loot.answer(spec) end)
     end
     -- The looter's.
-    f.roll = button("Roll", 64, function() Loot.start() end)
-    f.vendor = button("Vendor", 64, function() Loot.start(nil, "vendor") end)
-    f.give = button("Give", 64, function() Loot.give() end)
-    f.keep = button("Keep", 64, function() Loot.keep() end)
+    f.roll = button("Roll", 72, function() Loot.start() end)
+    f.vendor = button("Vendor", 72, function() Loot.start(nil, "vendor") end)
+    f.give = button("Give", 72, function() Loot.give() end)
+    f.keep = button("Keep", 72, function() Loot.keep() end)
     f.less = button("-", 22, function() Loot.setSeconds(seconds() - 5) end)
     f.more = button("+", 22, function() Loot.setSeconds(seconds() + 5) end)
     f.time = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -1472,41 +1649,62 @@ local function build()
     f.report = button("Report", 70, function() Loot.report() end)
     f.close = button("Close", 70, function() f:Hide() end)
 
-    -- The countdown moves on while the window is open.
+    -- The bar moves all the time; the rest is drawn again twice a second
+    -- while an item is being rolled for.
     local since = 0
     f:SetScript("OnUpdate", function(_, elapsed)
+        if not rolling then return end
+        pcall(drawBar, f)
         since = since + (elapsed or 0)
         if since >= 0.5 then
             since = 0
-            if rolling then
-                Loot.tick()
-                Loot.refresh()
-            end
+            Loot.tick()
+            Loot.refresh()
         end
     end)
     return f
 end
 
 local function draw(f)
-    local y = 48
+    local classes = classColours()
+    f.tag:SetText(demo and "|cffff8040Demo|r" or
+                      (looter and ("Looter: " .. tinted(looter, classes)) or ""))
+    drawBar(f)
+    local y = rolling and 72 or 50
     local shown = math.min(#items, ITEM_LINES)
     for i = 1, shown do
         local item = items[i]
         local l = f.items[i]
         if not l then
-            l = line(f, function(self)
+            -- A click picks the item; a shift-click links it in chat, as
+            -- on any item in the game.
+            l = line(f, ITEM, function(self)
+                if IsModifiedClick and IsModifiedClick() and
+                    HandleModifiedItemClick and self.item.link ~= "" then
+                    HandleModifiedItemClick(self.item.link)
+                    return
+                end
                 if picked ~= self.item then chosen = nil end
                 picked = self.item
             end)
+            l.number:Hide()
+            l.icon:Show()
+            l.text:SetPoint("LEFT", ITEM + 4, 0)
+            l:SetScript("OnEnter", itemTip)
+            l:SetScript("OnLeave", hideTip)
             f.items[i] = l
         end
         l.item = item
         l:ClearAllPoints()
         l:SetPoint("TOPLEFT", 12, -y)
-        l.text:SetText(Loot.itemText(item))
+        l.icon:SetTexture(Loot.icon(item))
+        l.text:SetText(Loot.itemName(item))
+        l.note:SetText(Loot.itemNote(item, classes) or "")
         if picked == item then l.mark:Show() else l.mark:Hide() end
+        -- What is done with is faded.
+        l:SetAlpha(live(item) and 1 or 0.5)
         l:Show()
-        y = y + LINE
+        y = y + ITEM + 2
     end
     for i = shown + 1, #f.items do f.items[i]:Hide() end
 
@@ -1522,7 +1720,8 @@ local function draw(f)
             for i, crafter in ipairs(crafters) do
                 lines[i] = {
                     name = crafter.name,
-                    text = Loot.crafterText(picked, crafter)
+                    number = "",
+                    note = Loot.crafterNote(picked, crafter)
                 }
             end
             text = #lines > 0 and ("Who can learn " .. picked.name) or
@@ -1531,18 +1730,29 @@ local function draw(f)
                            picked.name)
         else
             for i, roll in ipairs(Loot.sorted(picked)) do
-                lines[i] = {name = roll.name, text = Loot.rollText(roll)}
+                lines[i] = {
+                    name = roll.name,
+                    number = tostring(roll.roll),
+                    note = "|c" .. TIER_COLOUR[roll.spec] .. WORDS[roll.spec] ..
+                        "|r",
+                    lead = i == 1
+                }
             end
             text = #lines > 0 and ("Rolls for " .. picked.name) or
                        ("No rolls for " .. picked.name .. " yet")
         end
+        y = y + 6
+        f.rules[1]:ClearAllPoints()
+        f.rules[1]:SetPoint("TOPLEFT", 12, -y)
+        f.rules[1]:Show()
         y = y + 8
         f.heading:SetPoint("TOPLEFT", 12, -y)
         f.heading:SetText(text)
         f.heading:Show()
-        y = y + LINE
+        y = y + LINE + 2
     else
         f.heading:Hide()
+        f.rules[1]:Hide()
     end
     shown = math.min(#lines, ROLL_LINES)
     for i = 1, shown do
@@ -1550,7 +1760,7 @@ local function draw(f)
         if not l then
             -- The looter clicks a player to hand the item to them; again,
             -- unpicks.
-            l = line(f, function(self)
+            l = line(f, LINE, function(self)
                 if not mine then return end
                 chosen = chosen ~= self.name and self.name or nil
             end)
@@ -1559,12 +1769,15 @@ local function draw(f)
         l.name = lines[i].name
         l:ClearAllPoints()
         l:SetPoint("TOPLEFT", 12, -y)
-        l.text:SetText(lines[i].text)
+        l.number:SetText(lines[i].number)
+        l.text:SetText(tinted(lines[i].name, classes))
+        l.note:SetText(lines[i].note)
         if mine and chosen == lines[i].name then
             l.mark:Show()
         else
             l.mark:Hide()
         end
+        if lines[i].lead then l.lead:Show() else l.lead:Hide() end
         l:Show()
         y = y + LINE
     end
@@ -1580,7 +1793,7 @@ local function draw(f)
             b:ClearAllPoints()
             b:SetPoint("TOPLEFT", x, -y)
             b:Show()
-            x = x + 102
+            x = x + 114
         end
         y = y + 26
     end
@@ -1588,14 +1801,19 @@ local function draw(f)
     -- The looter's controls.
     for _, b in ipairs(f.masters) do b:Hide() end
     f.time:Hide()
+    f.rules[2]:Hide()
     if mine then
+        y = y + 6
+        f.rules[2]:ClearAllPoints()
+        f.rules[2]:SetPoint("TOPLEFT", 12, -y)
+        f.rules[2]:Show()
         y = y + 8
         x = 12
         for _, b in ipairs({f.roll, f.vendor, f.give, f.keep}) do
             b:ClearAllPoints()
             b:SetPoint("TOPLEFT", x, -y)
             b:Show()
-            x = x + 68
+            x = x + 76
         end
         f.less:ClearAllPoints()
         f.less:SetPoint("TOPLEFT", x + 8, -y)
@@ -1615,12 +1833,17 @@ local function draw(f)
     -- The winners panel, which folds away.
     f.resultsHeading:ClearAllPoints()
     f.results:ClearAllPoints()
+    f.rules[3]:Hide()
     if resultsShown() then
-        y = y + 10
+        y = y + 6
+        f.rules[3]:ClearAllPoints()
+        f.rules[3]:SetPoint("TOPLEFT", 12, -y)
+        f.rules[3]:Show()
+        y = y + 8
         f.resultsHeading:SetPoint("TOPLEFT", 12, -y)
         f.resultsHeading:Show()
         y = y + LINE
-        local written = Loot.resultsText()
+        local written = Loot.resultsText(classes)
         f.results:SetPoint("TOPLEFT", 12, -y)
         f.results:SetText(written)
         f.results:Show()
@@ -1690,6 +1913,8 @@ local DEMO_NAMES = {
     "Farin Locke"
 }
 
+local DEMO_CLASSES = {"WARRIOR", "MAGE", "PRIEST", "ROGUE", "DRUID", "HUNTER"}
+
 function Loot.demoing() return demo ~= nil end
 
 -- Starts the demo, or ends one that is on: five made-up drops, one of each
@@ -1707,27 +1932,39 @@ function Loot.demo()
         say("there is real loot to hand out: finish that first.")
         return
     end
-    local members = {{name = me(), online = true, looter = true, leader = true}}
-    for _, name in ipairs(DEMO_NAMES) do
-        members[#members + 1] = {name = name, online = true}
+    local members = {
+        {
+            name = me(),
+            online = true,
+            looter = true,
+            leader = true,
+            class = UnitClass and select(2, UnitClass("player")) or nil
+        }
+    }
+    for i, name in ipairs(DEMO_NAMES) do
+        members[#members + 1] = {
+            name = name, online = true, class = DEMO_CLASSES[i]
+        }
     end
     demo = {members = members, results = results}
     results, asked = {}, {}
     items, list, looter, mine, open = {}, "demo", me(), true, true
     picked, rolling, chosen = nil, nil, nil
-    local function drop(colour, name, quality)
+    local function drop(colour, name, quality, icon)
         local item = fresh(#items + 1, "|cff" .. colour .. "|Hitem:0|h[" .. name ..
                                "]|h|r")
         item.slot, item.quality = #items + 1, quality
+        item.icon = "Interface\\Icons\\" .. icon
         items[#items + 1] = item
         return item
     end
-    drop("a335ee", "Demo Sword", 4)
-    drop("a335ee", "Demo Staff of Ties", 4).ties = true
-    local reserved = drop("a335ee", "Demo Reserved Ring", 4)
+    drop("a335ee", "Demo Sword", 4, "INV_Sword_04")
+    drop("a335ee", "Demo Staff of Ties", 4, "INV_Staff_08").ties = true
+    local reserved = drop("a335ee", "Demo Reserved Ring", 4,
+                          "INV_Jewelry_Ring_03")
     reserved.kind, reserved.to = "player", DEMO_NAMES[1]
-    drop("a335ee", "Demo Guild Idol", 4).kind = "guild"
-    local recipe = drop("0070dd", "Pattern: Demo Robe", 3)
+    drop("a335ee", "Demo Guild Idol", 4, "INV_Misc_Coin_01").kind = "guild"
+    local recipe = drop("0070dd", "Pattern: Demo Robe", 3, "INV_Scroll_03")
     recipe.kind, recipe.profession, recipe.makes = "recipe", "Tailoring",
                                                    "Demo Robe"
     recipe.crafters = {

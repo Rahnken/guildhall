@@ -691,6 +691,7 @@ local function widget()
     if method == "IsShown" then return function(self) return self.shown end end
     if method == "GetStringHeight" then return function() return 100 end end
     if method == "CreateFontString" then return function() return widget() end end
+    if method == "CreateTexture" then return function() return widget() end end
     return function() end
   end })
 end

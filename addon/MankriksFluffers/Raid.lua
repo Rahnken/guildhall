@@ -727,9 +727,7 @@ end
 local window
 
 local function button(parent, label, width, onClick)
-    local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    b:SetSize(width, 22)
-    b:SetText(label)
+    local b = shared.style.button(parent, label, width)
     b:SetScript("OnClick", onClick)
     return b
 end
@@ -739,7 +737,7 @@ local WIDTH, COLUMNS, COLUMN, LINE = 580, 4, 139, 18
 -- A group's block: its heading and five names, and the gap under it.
 local BLOCK = LINE * (GROUP_SIZE + 1) + 8
 -- Where the groups start, under the paste box and its hint.
-local PANEL_TOP = 96
+local PANEL_TOP = 100
 -- At most this many moves are written out in the window; the rest are
 -- counted. All of them are listed in chat by /gh raid groups.
 local PREVIEW_LINES = 10
@@ -864,37 +862,24 @@ local function fill(texture, r, g, b, a)
 end
 
 local function build()
-    local f = CreateFrame("Frame", "MankriksFluffersRaid", UIParent,
-                          BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local style = shared.style
+    local f = CreateFrame("Frame", "MankriksFluffersRaid", UIParent)
     f:SetSize(WIDTH, PANEL_TOP + 44)
     f:SetPoint("CENTER")
     f:SetFrameStrata("DIALOG")
-    if f.SetBackdrop then
-        f:SetBackdrop({
-            bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-            edgeSize = 16,
-            insets = {left = 4, right = 4, top = 4, bottom = 4}
-        })
-    end
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
-
-    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    title:SetPoint("TOPLEFT", 12, -10)
-    title:SetText("Raid roster")
+    style.panel(f, "Raid roster")
+    style.close(f)
     f.status = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.status:SetPoint("TOPLEFT", 12, -28)
+    f.status:SetPoint("TOPLEFT", 12, -34)
     f.status:SetPoint("RIGHT", -12, 0)
     f.status:SetJustifyH("LEFT")
+    style.colour(f.status, style.TEXT)
 
-    local box = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
-    box:SetPoint("TOPLEFT", 16, -50)
-    box:SetPoint("RIGHT", -12, 0)
-    box:SetHeight(22)
+    local box = CreateFrame("EditBox", nil, f)
+    style.input(box)
+    box:SetPoint("TOPLEFT", 16, -52)
+    box:SetPoint("RIGHT", -14, 0)
+    box:SetHeight(20)
     box:SetAutoFocus(false)
     if box.SetMaxLetters then box:SetMaxLetters(0) end
     box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
@@ -908,7 +893,8 @@ local function build()
     end
     box:SetScript("OnEnterPressed", load)
     f.hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    f.hint:SetPoint("TOPLEFT", 12, -76)
+    style.colour(f.hint, style.MUTED)
+    f.hint:SetPoint("TOPLEFT", 12, -78)
     f.hint:SetPoint("RIGHT", -12, 0)
     f.hint:SetJustifyH("LEFT")
 
@@ -980,6 +966,7 @@ local function draw(f)
             heading.text = heading:CreateFontString(nil, "OVERLAY",
                                                     "GameFontNormal")
             heading.text:SetPoint("LEFT")
+            shared.style.colour(heading.text, shared.style.GOLD)
             heading:SetScript("OnClick", function(self)
                 Raid.pressGroup(self.group)
                 Raid.refresh()
@@ -1016,7 +1003,7 @@ local function draw(f)
                 line.background:Hide()
             end
             if Raid.held() and key(Raid.held()) == key(player.name) then
-                fill(line.mark, 0.3, 0.6, 1, 0.5)
+                fill(line.mark, 0.85, 0.6, 0.2, 0.5)
                 line.mark:Show()
             else
                 line.mark:Hide()

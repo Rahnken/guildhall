@@ -57,10 +57,8 @@ end
 shared.saveNow = save
 
 local function build()
-    local b = CreateFrame("Button", "MankriksFluffersSave", UIParent,
-                          "UIPanelButtonTemplate")
-    b:SetSize(150, 24)
-    b:SetText("Save professions")
+    local b = shared.style.button(UIParent, "Save professions", 150, 24)
+    _G["MankriksFluffersSave"] = b
     local at = MankriksFluffersDB and MankriksFluffersDB.button
     if type(at) == "table" and at.point then
         b:SetPoint(at.point, UIParent, at.point, at.x or 0, at.y or 0)

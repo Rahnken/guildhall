@@ -10,6 +10,7 @@
 ## SavedVariables: MankriksFluffersDB
 
 MankriksFluffers.lua
+Style.lua
 GuildProfessions.lua
 Share.lua
 RecipeIds.lua

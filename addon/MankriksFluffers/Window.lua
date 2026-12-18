@@ -4,13 +4,13 @@
 local _, shared = ...
 
 local WIDTH = 580
+-- Where the text starts, under the title band.
+local TOP = 40
 local ACTIVITY_LINES = 14
 local window
 
 local function button(parent, label, width, onClick)
-    local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    b:SetSize(width, 22)
-    b:SetText(label)
+    local b = shared.style.button(parent, label, width)
     b:SetScript("OnClick", onClick)
     return b
 end
@@ -34,49 +34,35 @@ local function refresh()
     window.status:SetText(table.concat(shared.statusText(), "\n"))
     local lines, all = {}, shared.activity or {}
     for i = math.max(1, #all - ACTIVITY_LINES + 1), #all do
-        lines[#lines + 1] = "|cff9ca3af" .. clock(all[i].at) .. "|r  " ..
+        lines[#lines + 1] = "|c" .. shared.style.MUTED_CODE .. clock(all[i].at) .. "|r  " ..
                                 all[i].text
     end
     window.activity:SetText(#lines > 0 and table.concat(lines, "\n") or
                                 "Nothing yet this session.")
     local statusHeight = window.status:GetStringHeight() or 120
-    window.heading:SetPoint("TOPLEFT", 14, -(36 + statusHeight + 12))
-    window.activity:SetPoint("TOPLEFT", 14, -(36 + statusHeight + 30))
-    window:SetHeight(36 + statusHeight + 30 +
+    window.rule:SetPoint("TOPLEFT", 14, -(TOP + statusHeight + 8))
+    window.heading:SetPoint("TOPLEFT", 14, -(TOP + statusHeight + 16))
+    window.activity:SetPoint("TOPLEFT", 14, -(TOP + statusHeight + 34))
+    window:SetHeight(TOP + statusHeight + 34 +
                          (window.activity:GetStringHeight() or 100) + 46)
 end
 
 local function build()
-    local f = CreateFrame("Frame", "MankriksFluffersWindow", UIParent,
-                          BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local style = shared.style
+    local f = CreateFrame("Frame", "MankriksFluffersWindow", UIParent)
     f:SetSize(WIDTH, 300)
     f:SetPoint("TOP", 0, -120)
     f:SetFrameStrata("DIALOG")
-    if f.SetBackdrop then
-        f:SetBackdrop({
-            bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-            edgeSize = 16,
-            insets = {left = 4, right = 4, top = 4, bottom = 4}
-        })
-    end
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
-
-    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    title:SetPoint("TOPLEFT", 14, -12)
-    title:SetText(shared.title())
-    f.status = text(f, "GameFontHighlightSmall")
-    f.status:SetPoint("TOPLEFT", 14, -36)
-    f.heading = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    style.panel(f, shared.title())
+    f.status = style.colour(text(f, "GameFontHighlightSmall"), style.TEXT)
+    f.status:SetPoint("TOPLEFT", 14, -TOP)
+    f.heading = style.colour(f:CreateFontString(nil, "OVERLAY",
+                                                "GameFontNormalSmall"),
+                             style.GOLD)
     f.heading:SetText("Activity this session")
-    f.activity = text(f, "GameFontHighlightSmall")
-
-    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-    close:SetPoint("TOPRIGHT", -2, -2)
+    f.rule = style.rule(f, WIDTH - 28)
+    f.activity = style.colour(text(f, "GameFontHighlightSmall"), style.TEXT)
+    style.close(f)
     local run = SlashCmdList["MANKRIKSFLUFFERS"]
     local scan = button(f, "Scan now", 90, function() run("scan") end)
     scan:SetPoint("BOTTOMLEFT", 12, 12)

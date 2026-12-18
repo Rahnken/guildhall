@@ -10,6 +10,7 @@
 - A profession recipe is not rolled for: the looter is shown who in the raid has the profession and whether they already know it, and picks. "Vendor" puts anything nobody needs to a vendor roll.
 - Who got what is saved. `/gh loot report` shows the night's loot in a box to copy into Discord; `/gh loot report raid` or `guild` says it in chat.
 - The loot window shows each drop's icon, with the game's tooltip on hover and shift-click to link it. A bar counts the roll down, rollers are in their class colour, and the best roll so far is marked.
+- A new look for every window and the save button: dark panels with a gold edge, gold headings and flat buttons, in the manner of OneForAll.
 - `/gh loot demo` tries all of it alone: made-up drops and made-up raiders who roll when you put an item up. Nothing is sent to anyone and nothing is kept.
 - If the guild's name changes, everything saved under the old name (bank tabs, raid attendance, the loaded roster, loot, professions heard from guildmates) moves to the new one the first time the roster is read.
 - The addon is now called Guildhall Companion in game. Nothing needs reinstalling: the folder and the saved file keep their names.

@@ -1207,26 +1207,15 @@ local function showReport(lines)
     if not report then
         local ok, made = pcall(function()
             local f = CreateFrame("Frame", "MankriksFluffersLootReport",
-                                  UIParent, BackdropTemplateMixin and
-                                      "BackdropTemplate" or nil)
+                                  UIParent)
             f:SetSize(460, 320)
             f:SetPoint("CENTER")
             f:SetFrameStrata("DIALOG")
-            if f.SetBackdrop then
-                f:SetBackdrop({
-                    bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-                    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-                    edgeSize = 16,
-                    insets = {left = 4, right = 4, top = 4, bottom = 4}
-                })
-            end
-            f:EnableMouse(true)
-            local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            title:SetPoint("TOPLEFT", 12, -10)
-            title:SetText("Loot handed out: Ctrl+C copies it")
+            shared.style.panel(f, "Loot handed out: Ctrl+C copies it")
+            shared.style.close(f)
             local scroll = CreateFrame("ScrollFrame", nil, f,
                                        "UIPanelScrollFrameTemplate")
-            scroll:SetPoint("TOPLEFT", 12, -32)
+            scroll:SetPoint("TOPLEFT", 12, -36)
             scroll:SetPoint("BOTTOMRIGHT", -30, 40)
             local box = CreateFrame("EditBox", nil, scroll)
             box:SetMultiLine(true)
@@ -1236,9 +1225,7 @@ local function showReport(lines)
             box:SetScript("OnEscapePressed", function() f:Hide() end)
             scroll:SetScrollChild(box)
             f.box = box
-            local close = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-            close:SetSize(100, 22)
-            close:SetText("Close")
+            local close = shared.style.button(f, "Close", 100)
             close:SetPoint("BOTTOMRIGHT", -12, 12)
             close:SetScript("OnClick", function() f:Hide() end)
             return f
@@ -1456,18 +1443,14 @@ end
 local function line(parent, height, onClick)
     local l = CreateFrame("Button", nil, parent)
     l:SetSize(WIDTH - 24, height)
-    l.mark = l:CreateTexture(nil, "BACKGROUND")
-    l.mark:SetAllPoints(l)
-    fill(l.mark, 0.3, 0.6, 1, 0.35)
-    -- The best roll so far.
-    l.lead = l:CreateTexture(nil, "BACKGROUND")
-    l.lead:SetAllPoints(l)
-    fill(l.lead, 1, 0.82, 0, 0.14)
+    shared.style.row(l)
+    -- The best roll so far: a gold bar down its left.
+    l.lead = l:CreateTexture(nil, "BORDER")
+    l.lead:SetPoint("TOPLEFT", 0, 0)
+    l.lead:SetPoint("BOTTOMLEFT", 0, 0)
+    l.lead:SetWidth(3)
+    fill(l.lead, 1, 0.80, 0.34, 1)
     l.lead:Hide()
-    if l.SetHighlightTexture then
-        l:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight",
-                              "ADD")
-    end
     l.icon = l:CreateTexture(nil, "ARTWORK")
     l.icon:SetSize(height - 4, height - 4)
     l.icon:SetPoint("LEFT", 2, 0)
@@ -1475,6 +1458,7 @@ local function line(parent, height, onClick)
     if l.icon.SetTexCoord then l.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
     l.icon:Hide()
     l.number = l:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    shared.style.colour(l.number, shared.style.GOLD)
     l.number:SetPoint("LEFT", 2, 0)
     l.number:SetWidth(30)
     l.number:SetJustifyH("RIGHT")
@@ -1486,6 +1470,8 @@ local function line(parent, height, onClick)
     l.note:SetPoint("RIGHT", -6, 0)
     l.note:SetWidth(WIDTH - 24 - 40 - NAME - 10)
     l.note:SetJustifyH("RIGHT")
+    shared.style.colour(l.text, shared.style.TEXT)
+    shared.style.colour(l.note, shared.style.MUTED)
     for _, text in ipairs({l.text, l.note}) do
         if text.SetWordWrap then text:SetWordWrap(false) end
     end
@@ -1548,45 +1534,27 @@ local function drawBar(f)
 end
 
 local function build()
-    local f = CreateFrame("Frame", "MankriksFluffersLoot", UIParent,
-                          BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local style = shared.style
+    local f = CreateFrame("Frame", "MankriksFluffersLoot", UIParent)
     f:SetSize(WIDTH, 200)
     f:SetPoint("LEFT", 60, 0)
     f:SetFrameStrata("DIALOG")
-    if f.SetBackdrop then
-        f:SetBackdrop({
-            bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-            edgeSize = 16,
-            insets = {left = 4, right = 4, top = 4, bottom = 4}
-        })
-    end
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
-
-    -- A darker strip behind the title.
-    local strip = f:CreateTexture(nil, "BORDER")
-    strip:SetPoint("TOPLEFT", 5, -5)
-    strip:SetPoint("TOPRIGHT", -5, -5)
-    strip:SetHeight(22)
-    fill(strip, 0, 0, 0, 0.45)
-    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    title:SetPoint("TOPLEFT", 12, -10)
-    title:SetText("Loot")
+    style.panel(f, "Loot")
+    style.close(f)
     -- Who is handing out, or that this is the demo.
     f.tag = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.tag:SetPoint("TOPRIGHT", -12, -11)
+    f.tag:SetPoint("TOPRIGHT", -32, -9)
+    style.colour(f.tag, style.MUTED)
     f.status = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.status:SetPoint("TOPLEFT", 12, -32)
+    f.status:SetPoint("TOPLEFT", 12, -34)
     f.status:SetWidth(WIDTH - 24)
     f.status:SetJustifyH("LEFT")
+    style.colour(f.status, style.TEXT)
 
     f.bar = CreateFrame("StatusBar", nil, f)
     f.bar:SetSize(WIDTH - 24, 16)
-    f.bar:SetPoint("TOPLEFT", 12, -48)
+    f.bar:SetPoint("TOPLEFT", 12, -52)
+    style.border(f.bar, 0.72, 0.50, 0.16, 0.6, "OVERLAY")
     f.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
     local behind = f.bar:CreateTexture(nil, "BACKGROUND")
     behind:SetAllPoints(f.bar)
@@ -1598,26 +1566,26 @@ local function build()
     -- Thin lines between the window's parts.
     f.rules = {}
     for i = 1, 3 do
-        f.rules[i] = f:CreateTexture(nil, "ARTWORK")
-        f.rules[i]:SetSize(WIDTH - 24, 1)
-        fill(f.rules[i], 1, 1, 1, 0.15)
+        f.rules[i] = style.rule(f, WIDTH - 24)
     end
 
     f.items, f.rolls = {}, {}
     f.heading = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     f.heading:SetWidth(WIDTH - 24)
     f.heading:SetJustifyH("LEFT")
+    style.colour(f.heading, style.GOLD)
     f.resultsHeading = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     f.resultsHeading:SetText("Winners")
-    f.results = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    style.colour(f.resultsHeading, style.GOLD)
+    f.results = style.colour(f:CreateFontString(nil, "OVERLAY",
+                                                "GameFontHighlight"),
+                             style.TEXT)
     f.results:SetWidth(WIDTH - 24)
     f.results:SetJustifyH("LEFT")
     if f.results.SetSpacing then f.results:SetSpacing(3) end
 
     local function button(label, width, onClick)
-        local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-        b:SetSize(width, 22)
-        b:SetText(label)
+        local b = style.button(f, label, width)
         b:SetScript("OnClick", function()
             onClick()
             Loot.refresh()
@@ -1638,6 +1606,7 @@ local function build()
     f.less = button("-", 22, function() Loot.setSeconds(seconds() - 5) end)
     f.more = button("+", 22, function() Loot.setSeconds(seconds() + 5) end)
     f.time = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    style.colour(f.time, style.TEXT)
     f.masters = {f.roll, f.vendor, f.give, f.keep, f.less, f.more}
     -- Everyone's.
     f.toggle = button("Hide winners", 110, function()
@@ -1670,7 +1639,7 @@ local function draw(f)
     f.tag:SetText(demo and "|cffff8040Demo|r" or
                       (looter and ("Looter: " .. tinted(looter, classes)) or ""))
     drawBar(f)
-    local y = rolling and 72 or 50
+    local y = rolling and 78 or 54
     local shown = math.min(#items, ITEM_LINES)
     for i = 1, shown do
         local item = items[i]
@@ -1819,7 +1788,7 @@ local function draw(f)
         f.less:SetPoint("TOPLEFT", x + 8, -y)
         f.less:Show()
         f.time:ClearAllPoints()
-        f.time:SetPoint("TOPLEFT", x + 36, -(y + 5))
+        f.time:SetPoint("TOPLEFT", x + 36, -(y + 6))
         f.time:SetText(seconds() .. "s")
         f.time:Show()
         f.more:ClearAllPoints()

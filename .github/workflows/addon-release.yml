@@ -86,7 +86,7 @@ jobs:
           changelog=$(node scripts/addon-changelog.mjs "$VERSION")
           metadata=$(jq -n \
             --arg changelog "$changelog" \
-            --arg name "Mankrik's Fluffers Guildhall $VERSION" \
+            --arg name "Guildhall Companion $VERSION" \
             --argjson versions "[$GAME_VERSION_IDS]" \
             '{changelog: $changelog, changelogType: "markdown", displayName: $name, releaseType: "release", gameVersions: $versions}')
           curl --fail-with-body --silent --show-error \

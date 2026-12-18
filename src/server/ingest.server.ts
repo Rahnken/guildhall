@@ -18,6 +18,8 @@ export type IngestResult = {
   professionsUpdated: number
   /** Professions heard from other addons that were newer than what was held. */
   recipeListsHeard: number
+  /** The name the guild had before, when this upload showed it has a new one. */
+  renamedFrom?: string
 }
 
 /** A refusal the uploader should see as-is (wrong guild, bad timestamps). */
@@ -55,10 +57,43 @@ export async function ingest(
       guild?.realm && snapshot.guild.realm
         ? guild.realm !== snapshot.guild.realm
         : false
-    if (guild && (guild.name !== snapshot.guild.name || otherRealm))
+    // A guild can be made to change its name in game. An upload under
+    // another name is this guild renamed when its roster is newer than the
+    // one held and still has at least half of the members held; an alt's
+    // other guild shares almost nobody. Anything else is refused.
+    let renamedFrom: string | undefined
+    if (guild && guild.name !== snapshot.guild.name && !otherRealm) {
+      const uploaded = snapshot.roster
+      const newer =
+        uploaded &&
+        (!guild.rosterAt ||
+          new Date(uploaded.capturedAt * 1000) > guild.rosterAt)
+      if (uploaded && newer) {
+        const now = new Set(uploaded.members.map((m) => m.name))
+        const held = await tx.character.findMany({
+          where: IN_GUILD,
+          select: { name: true },
+        })
+        const still = held.filter((c) => now.has(c.name)).length
+        if (held.length > 0 && still * 2 >= held.length)
+          renamedFrom = guild.name
+      }
+    }
+    if (
+      guild &&
+      !renamedFrom &&
+      (guild.name !== snapshot.guild.name || otherRealm)
+    )
       throw new IngestRefused(
         `This site is for ${guild.name} (${guild.realm}), not ${snapshot.guild.name} (${snapshot.guild.realm || 'no realm given'})`,
       )
+    if (renamedFrom) {
+      // The public name follows, unless officers had written their own.
+      await tx.siteSettings.updateMany({
+        where: { id: 1, name: renamedFrom },
+        data: { name: snapshot.guild.name },
+      })
+    }
 
     const out: IngestResult = {
       roster: snapshot.roster ? 'unchanged' : 'absent',
@@ -70,6 +105,7 @@ export async function ingest(
       raidsRecorded: 0,
       professionsUpdated: 0,
       recipeListsHeard: 0,
+      renamedFrom,
     }
 
     const roster = snapshot.roster
@@ -364,7 +400,8 @@ export async function ingest(
       out.bankTabsUpdated > 0 ||
       out.raidsRecorded > 0 ||
       out.professionsUpdated > 0 ||
-      out.recipeListsHeard > 0
+      out.recipeListsHeard > 0 ||
+      out.renamedFrom
     )
       await tx.syncLog.create({
         data: { uploadedBy, summary: summarize(out) },
@@ -378,6 +415,7 @@ export async function ingest(
 
 export function summarize(r: IngestResult): string {
   const parts = []
+  if (r.renamedFrom) parts.push(`guild renamed from ${r.renamedFrom}`)
   if (r.roster === 'updated') {
     parts.push(`roster updated (${r.members} members)`)
     if (r.joined.length) parts.push(`${r.joined.length} joined`)
@@ -404,6 +442,8 @@ export function summarize(r: IngestResult): string {
 
 async function announce(r: IngestResult) {
   const lines = []
+  if (r.renamedFrom)
+    lines.push(`**Renamed:** the guild was ${r.renamedFrom} in game.`)
   if (r.joined.length) lines.push(`**Joined:** ${names(r.joined)}`)
   if (r.left.length) lines.push(`**Left:** ${names(r.left)}`)
   if (r.milestones.length)

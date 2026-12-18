@@ -1,4 +1,4 @@
--- Mankrik's Fluffers Guildhall, icons: saves what the game shows for every item and spell in the
+-- Guildhall Companion, icons: saves what the game shows for every item and spell in the
 -- website's recipe list (RecipeIds.lua), so the site can show the same thing:
 -- the icon of each, and for the things recipes make, the tooltip (stats,
 -- "Use:" text) and the quality. Only the person maintaining the site needs

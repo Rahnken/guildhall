@@ -146,10 +146,7 @@ function Addon() {
               </li>
               <li>
                 Start the game. On the character screen, press AddOns and make
-                sure{' '}
-                <span className="text-stone-100">
-                  Mankrik’s Fluffers Guildhall
-                </span>{' '}
+                sure <span className="text-stone-100">Guildhall Companion</span>{' '}
                 is ticked. In game, typing{' '}
                 <code className={code}>{ADDON_COMMAND}</code> should answer in
                 chat.

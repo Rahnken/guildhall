@@ -81,8 +81,8 @@ export function MyProfessions({
         </div>
       )}
       <p className="mb-2 text-sm text-stone-300">
-        The Mankrik’s Fluffers Guildhall addon reads what your characters can
-        make, so nobody has to type it in:
+        The Guildhall Companion addon reads what your characters can make, so
+        nobody has to type it in:
       </p>
       <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm text-stone-300">
         <li>

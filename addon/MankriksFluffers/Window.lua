@@ -68,7 +68,7 @@ local function build()
 
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("TOPLEFT", 14, -12)
-    title:SetText("Mankrik's Fluffers Guildhall")
+    title:SetText("Guildhall Companion")
     f.status = text(f, "GameFontHighlightSmall")
     f.status:SetPoint("TOPLEFT", 14, -36)
     f.heading = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -84,6 +84,8 @@ local function build()
     save:SetPoint("LEFT", scan, "RIGHT", 8, 0)
     local raid = button(f, "Raid window", 100, function() run("raid") end)
     raid:SetPoint("LEFT", save, "RIGHT", 8, 0)
+    local loot = button(f, "Loot window", 100, function() run("loot") end)
+    loot:SetPoint("LEFT", raid, "RIGHT", 8, 0)
 
     -- The "3 min ago"s move on while it is open.
     local since = 0

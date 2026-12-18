@@ -143,7 +143,9 @@ After any change to `prisma/schema.prisma`, run `npm run db:migrate -- --name <c
 
 ## The addon
 
-The addon is called **Mankrik's Fluffers Guildhall** in game: the folder is `MankriksFluffers` and its commands are `/gh` and `/fluffers`. It was plain Guildhall until another addon turned out to have that name, which is why the folder and saved file are named after the guild; `/fluffers` is there in case that addon is installed too and takes `/gh`; a `Guildhall.lua` saved by the old version is still read by the scripts and upload pages.
+The addon is called **Guildhall Companion** in game. Its folder is `MankriksFluffers` and its saved file `MankriksFluffers.lua`, the names it had while it was called after the guild; they are kept so nobody who has it installed loses what is saved or has to install it again. Its command is `/gh`, with `/fluffers` in case another addon takes `/gh`. A `Guildhall.lua` saved by the first version is still read by the scripts and upload pages.
+
+**If the guild's name changes in game.** Nothing has to be done by hand. The addon keys what it saves by the guild's name, so the first full roster it reads under a new name is compared with the one saved under the old: when at least half of the old members are in it, everything saved (bank tabs, raid attendance, the loaded roster, loot, professions heard from guildmates) moves to the new name. The site does the same with an upload: one under another name is taken as the guild renamed when its roster is newer than the one held and still has at least half of the members held, and is refused otherwise, as an alt's other guild always was. The site's public name follows unless officers had set their own on the Settings page.
 
 `addon/MankriksFluffers` records these:
 
@@ -152,6 +154,10 @@ The addon is called **Mankrik's Fluffers Guildhall** in game: the folder is `Man
 - **Professions**: the levels of the character you are playing, at login, and the recipes of each profession window you open.
 - **The guild's professions**: every character's professions and levels, read with the roster from the game's own list.
 - **Recipes from OneForAll**: what guild members with that addon send to the guild while you are online. The addon only listens to OneForAll; it never sends on its prefix.
+
+- **Loot**: what the master looter handed out with `/gh loot`, and to whom. The website does not read this yet.
+
+**Loot.** `/gh loot` opens a window for the master looter (it opens by itself when they open a corpse) listing the items at or above the loot threshold. "Roll" asks the raid for `/roll 100` (main spec) or `/roll 99` (off spec) and the rolls are read from chat: main spec beats off spec, the higher roll wins, a first roll is the one that counts, and a tie is left to the looter. "Give" hands the item to the winner or to the roller clicked on, "Keep" to the looter, and `/gh loot give <player>` to anyone at the kill. Hard reserves are set before the raid with `/gh loot reserve <item> = <player>`; a reserved item is not rolled for. `/gh loot report` shows the night's loot in a box to copy into Discord, and `/gh loot report raid` or `guild` says it in chat.
 
 **Giving it to members.** The site serves the addon as `/MankriksFluffers.zip`, packed from `addon/MankriksFluffers` on every build (`scripts/zip-addon.mjs`), and the Crafting page links to it with install steps. Members unzip it into `Interface/AddOns` and restart the game. A new version reaches them when they download it again, so tell them when one matters. The `/addon` page leads with the CurseForge link (`ADDON_CURSEFORGE_URL` in `src/lib/wow/addon.ts`; the project is unlisted there, so that link is how members find it), with the zip and by-hand steps for Windows and Mac as the second option; it is open to anyone with the link, so it can be posted in Discord, and `/addon` in Discord replies with that link. The addon writes its version into the saved file, and both upload pages say when a file came from an older version than the one the site serves. Bump `## Version` in the `.toc` whenever the addon changes, or nobody is told.
 

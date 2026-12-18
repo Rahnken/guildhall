@@ -726,6 +726,12 @@ end
 
 local statusLines
 
+-- A heading in what /gh status gathers: a line that starts "## ". The
+-- window sets these apart; chat leaves them out.
+local function section(title)
+    if gathered then gathered[#gathered + 1] = "## " .. title end
+end
+
 -- What /gh status says, as lines. Window.lua shows them; without it, or
 -- with "/gh status chat", they go to chat.
 local function statusText()
@@ -740,7 +746,9 @@ shared.statusText = statusText
 
 local function status(inChat)
     if not inChat and shared.showWindow and shared.showWindow() then return end
-    for _, line in ipairs(statusText()) do say(line) end
+    for _, line in ipairs(statusText()) do
+        if line:sub(1, 3) ~= "## " then say(line) end
+    end
 end
 
 statusLines = function()
@@ -749,19 +757,27 @@ statusLines = function()
         say("this character is not in a guild.")
         return
     end
+    section("Guild")
     local tabard = tabardColors()
-    if tabard then
-        guild.tabard = tabard
-        say("tabard colours: background " .. tabard.background .. ", border " ..
-                tabard.border .. ", emblem " .. tabard.emblem .. ".")
-    end
+    if tabard then guild.tabard = tabard end
     say(guild.name .. ": roster saved " .. ago(guild.rosterAt) ..
             (guild.total and (" (" .. guild.total .. " members)") or "") .. ".")
     local tabs = 0
     for _ in pairs(guild.bank and guild.bank.tabs or {}) do tabs = tabs + 1 end
     say(tabs .. " bank tab(s) saved. Open a tab at the guild bank to save it.")
-    if shared.guildProfessionStatus then shared.guildProfessionStatus(ago) end
-    if shared.shareStatus then shared.shareStatus() end
+    if tabard then
+        say("tabard colours: background " .. tabard.background .. ", border " ..
+                tabard.border .. ", emblem " .. tabard.emblem .. ".")
+    end
+    if shared.guildProfessionStatus then
+        section("Professions in the guild")
+        shared.guildProfessionStatus(ago)
+    end
+    if shared.shareStatus then
+        section("Sharing with guildmates")
+        shared.shareStatus()
+    end
+    section("This character")
     local character = characterRecord()
     local listed = {}
     for name, profession in pairs(character and character.professions or {}) do
@@ -774,6 +790,7 @@ statusLines = function()
     say(#listed > 0 and (table.concat(listed, ", ") ..
             ". Open a profession to save its recipes.") or
             "no professions saved for this character yet.")
+    section("Saving")
     say("This client: " .. clientSupport() .. ". Last window: " .. lastWindow ..
             ".")
     say("/reload or log out, then sync, to send this to the website.")

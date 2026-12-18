@@ -733,11 +733,11 @@ local function button(parent, label, width, onClick)
 end
 
 -- The window is this wide: four groups side by side.
-local WIDTH, COLUMNS, COLUMN, LINE = 580, 4, 139, 18
+local WIDTH, COLUMNS, COLUMN, LINE = shared.tabs.WIDTH, 4, 144, 20
 -- A group's block: its heading and five names, and the gap under it.
 local BLOCK = LINE * (GROUP_SIZE + 1) + 8
 -- Where the groups start, under the paste box and its hint.
-local PANEL_TOP = 100
+local PANEL_TOP = 78
 -- At most this many moves are written out in the window; the rest are
 -- counted. All of them are listed in chat by /gh raid groups.
 local PREVIEW_LINES = 10
@@ -804,7 +804,7 @@ local function playerLine(parent)
     line.icon:SetSize(ICON, ICON)
     line.icon:SetPoint("LEFT", 1, 0)
     line.icon:SetTexture(ROLE_ICONS)
-    line.text = line:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    line.text = shared.style.text(line, shared.style.BODY)
     line.text:SetPoint("LEFT", ICON + 4, 0)
     line.text:SetWidth(COLUMN - ICON - 10)
     line.text:SetJustifyH("LEFT")
@@ -861,23 +861,18 @@ local function fill(texture, r, g, b, a)
     end
 end
 
-local function build()
+local function build(parent)
     local style = shared.style
-    local f = CreateFrame("Frame", "MankriksFluffersRaid", UIParent)
+    local f = CreateFrame("Frame", "MankriksFluffersRaid", parent)
     f:SetSize(WIDTH, PANEL_TOP + 44)
-    f:SetPoint("CENTER")
-    f:SetFrameStrata("DIALOG")
-    style.panel(f, "Raid roster")
-    style.close(f)
-    f.status = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.status:SetPoint("TOPLEFT", 12, -34)
+    f.status = style.text(f, style.BODY)
+    f.status:SetPoint("TOPLEFT", 12, -10)
     f.status:SetPoint("RIGHT", -12, 0)
     f.status:SetJustifyH("LEFT")
-    style.colour(f.status, style.TEXT)
 
     local box = CreateFrame("EditBox", nil, f)
     style.input(box)
-    box:SetPoint("TOPLEFT", 16, -52)
+    box:SetPoint("TOPLEFT", 16, -30)
     box:SetPoint("RIGHT", -14, 0)
     box:SetHeight(20)
     box:SetAutoFocus(false)
@@ -892,9 +887,8 @@ local function build()
         Raid.refresh()
     end
     box:SetScript("OnEnterPressed", load)
-    f.hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    style.colour(f.hint, style.MUTED)
-    f.hint:SetPoint("TOPLEFT", 12, -78)
+    f.hint = style.text(f, style.SMALL, style.MUTED)
+    f.hint:SetPoint("TOPLEFT", 12, -56)
     f.hint:SetPoint("RIGHT", -12, 0)
     f.hint:SetJustifyH("LEFT")
 
@@ -902,10 +896,10 @@ local function build()
     -- and reused, then who is here without being on the roster, then the
     -- moves "Groups" would make.
     f.headings, f.lines = {}, {}
-    f.extra = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    f.extra = style.text(f, style.BODY)
     f.extra:SetWidth(WIDTH - 24)
     f.extra:SetJustifyH("LEFT")
-    f.moves = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    f.moves = style.text(f, style.BODY)
     f.moves:SetWidth(WIDTH - 24)
     f.moves:SetJustifyH("LEFT")
 
@@ -918,7 +912,7 @@ local function build()
         button(f, "Invite", 100, function() Raid.invite(); Raid.refresh() end),
         f.groups,
         button(f, "Clear", 100, function() Raid.clear(); Raid.refresh() end),
-        button(f, "Close", 100, function() f:Hide() end)
+        button(f, "Close", 100, function() shared.tabs.hide() end)
     }
     for i, b in ipairs(row) do
         b:SetPoint("BOTTOMLEFT", 12 + (i - 1) * 112, 12)
@@ -963,10 +957,9 @@ local function draw(f)
         if not heading then
             heading = CreateFrame("Button", nil, f)
             heading:SetSize(COLUMN - 4, LINE)
-            heading.text = heading:CreateFontString(nil, "OVERLAY",
-                                                    "GameFontNormal")
+            heading.text = shared.style.text(heading, shared.style.HEADING,
+                                             shared.style.GOLD)
             heading.text:SetPoint("LEFT")
-            shared.style.colour(heading.text, shared.style.GOLD)
             heading:SetScript("OnClick", function(self)
                 Raid.pressGroup(self.group)
                 Raid.refresh()
@@ -1046,7 +1039,7 @@ local function draw(f)
                            ("Amber: wrong group. Grey: not here (right-click " ..
                                "invites). Click a player to move them.")))
     f.groups:SetText(Raid.preview and "Move" or "Groups")
-    f:SetHeight(bottom + 44)
+    shared.tabs.size("raid", bottom + 44)
 end
 
 function Raid.refresh()
@@ -1067,18 +1060,23 @@ function Raid.refresh()
     end
 end
 
+shared.tabs.add({
+    key = "raid",
+    label = "Raid",
+    place = 1,
+    build = function(parent)
+        window = build(parent)
+        return window
+    end,
+    refresh = function() Raid.refresh() end
+})
+
 function Raid.show()
-    if not window then
-        local ok, built = pcall(build)
-        if not ok or not built then
-            say("the roster window could not be made on this client. Load a " ..
-                    "short roster with /gh raid <string> instead.")
-            return
-        end
-        window = built
+    if not shared.tabs.show("raid") then
+        say("the roster window could not be made on this client. Load a " ..
+                "short roster with /gh raid <string> instead.")
+        return
     end
-    Raid.refresh()
-    window:Show()
     if window.box and window.box.SetFocus then window.box:SetFocus() end
 end
 

@@ -15,6 +15,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:studio": "dotenv -e .env.local -- prisma studio",
     "addon:icon": "tsx scripts/addon-icon.ts",
+    "addon:art": "node scripts/addon-art.mjs",
     "addon:install": "dotenv -e .env.local -- node scripts/install-addon.mjs",
     "sync": "dotenv -e .env.local -- tsx scripts/sync.ts",
     "icons:ids": "tsx scripts/icons.ts ids",

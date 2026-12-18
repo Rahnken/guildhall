@@ -501,6 +501,7 @@ do
       if method == "SetHeight" then return function(self, h) self.height = h end end
       if method == "Show" then return function(self) self.shown = true end end
       if method == "Hide" then return function(self) self.shown = false end end
+      if method == "IsShown" then return function(self) return self.shown end end
       if method == "CreateFontString" then return function() return widget("FontString") end end
       if method == "CreateTexture" then return function() return widget("Texture") end end
       if method == "SetTexCoord" then return function(self, l, r, t, b) self.coords = {l, r, t, b} end end
@@ -513,10 +514,13 @@ do
   function CreateFrame(kind, name) local w = widget(kind); w.name = name; made[#made + 1] = w; return w end
   GameTooltip = widget("Tooltip")
   raid[3][2] = 1; raid[1][2] = 2; raid[1][3] = "WARRIOR"
+  UISpecialFrames = {}
   slash("raid")
   local f
   for _, w in ipairs(made) do if w.name == "MankriksFluffersRaid" then f = w end end
   assert(f, "the window was made")
+  -- It is a tab of the addon's one window, which Escape closes.
+  assert(made[1].name == "MankriksFluffersWindow" and UISpecialFrames[1] == "MankriksFluffersWindow" and S.tabs.showing("raid"), "the Raid tab of the one window")
   assert(f.status.value == "Barrow Deeps: 4 players, 3 here.")
   assert(#f.headings == 2 and f.headings[2].text.value == "Group 2" and #f.lines == 4)
   assert(f.lines[1].text.value == "Rahn Ken (g2)" and f.lines[1].background.shown and f.lines[1].background.fill[2] == 0.65, "amber behind the wrong group")
@@ -700,7 +704,11 @@ CreateFrame = function(kind, name) local w = widget(); made[#made + 1] = { kind,
 UISpecialFrames = {}
 assert(S.showWindow() == true, "the window opens")
 local win = made[1][3]
-assert(made[1][2] == "MankriksFluffersWindow" and UISpecialFrames[1] == "MankriksFluffersWindow", "named, so Escape closes it")
+assert(made[1][2] == "MankriksFluffersProfessions" and S.tabs.showing("professions"), "the Professions tab of the window the Raid tab made")
+assert(S.statusShown():find("|r\n  [^\n]*roster saved") and S.statusShown():find("\n\n|c%x+This character|r\n"), "set out under headings")
+local printed = {}; local realPrint = print; function print(...) printed[#printed + 1] = table.concat({...}, " ") end
+slash("status chat"); print = realPrint
+assert(#printed > 3 and not table.concat(printed, "\n"):find("## ", 1, true), "chat gets the lines without the headings")
 assert(win.status.said:find("roster saved", 1, true) and win.activity.said:find("Sharing:", 1, true), "shows what is saved and what has happened")
 S.log("Something new."); assert(win.activity.said:find("Something new.", 1, true), "a new line of activity shows at once")
 win.scripts.OnUpdate(win, 1.5); assert(win.status.said:find("roster saved", 1, true), "kept current while open")
@@ -903,6 +911,7 @@ do
       if method == "SetText" then return function(self, text) self.value = text end end
       if method == "Show" then return function(self) self.shown = true end end
       if method == "Hide" then return function(self) self.shown = false end end
+      if method == "IsShown" then return function(self) return self.shown end end
       if method == "CreateFontString" then return function() return widget("FontString") end end
       if method == "CreateTexture" then return function() return widget("Texture") end end
       if method:sub(1, 3) == "Get" then return function() return 0 end end

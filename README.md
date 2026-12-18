@@ -167,7 +167,7 @@ The addon is called **Guildhall Companion** in game; that name is the `## Title`
 - Every copy shows a Winners panel, which folds away. `/gh loot report` shows the night's loot in a box to copy into Discord, and `/gh loot report raid` or `guild` says it in chat.
 - `/gh loot demo` is for trying it alone: five made-up drops, one of each kind, and six made-up raiders who roll or pass when an item is put up. Nothing is said or sent to anyone and nothing handed out is kept. The same command ends it.
 
-**How the windows look.** `addon/MankriksFluffers/Style.lua` holds the look every window shares: dark panels with a thin gold edge, gold headings, flat buttons. It follows OneForAll's look and is drawn with plain colours, so the addon ships no image files for it.
+**The window.** The addon has one window with a tab for each part: Raid, Professions and Loot (`addon/MankriksFluffers/Tabs.lua`). A part adds its tab with `shared.tabs.add` when its file loads, and its panel is built the first time the tab is opened, so a new part is a new file and one call. `addon/MankriksFluffers/Style.lua` holds the look they share: dark rounded panels with a thin gold edge, gold headings, dark buttons. It follows OneForAll's look. The rounded shapes are four small pictures drawn by `npm run addon:art`.
 
 Only the master looter's messages are listened to, and only they can start rolls and hand out. Soft reserves, reserves set on the website and loot history on the website are not built yet.
 

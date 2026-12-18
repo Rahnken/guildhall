@@ -1270,9 +1270,9 @@ end
 
 local window
 local classColours, tinted
-local WIDTH, LINE = 480, 20
+local WIDTH, LINE = shared.tabs.WIDTH, 22
 -- How tall an item's row is, and how wide a name's column.
-local ITEM, NAME = 26, 220
+local ITEM, NAME = 28, 240
 -- At most this many items, rolls and results show.
 local ITEM_LINES, ROLL_LINES, RESULT_LINES = 12, 12, 10
 
@@ -1457,21 +1457,18 @@ local function line(parent, height, onClick)
     -- Without the icon's own border.
     if l.icon.SetTexCoord then l.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
     l.icon:Hide()
-    l.number = l:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    shared.style.colour(l.number, shared.style.GOLD)
+    l.number = shared.style.text(l, shared.style.BODY, shared.style.GOLD)
     l.number:SetPoint("LEFT", 2, 0)
     l.number:SetWidth(30)
     l.number:SetJustifyH("RIGHT")
-    l.text = l:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    l.text = shared.style.text(l, shared.style.BODY)
     l.text:SetPoint("LEFT", 40, 0)
     l.text:SetWidth(NAME)
     l.text:SetJustifyH("LEFT")
-    l.note = l:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    l.note = shared.style.text(l, shared.style.SMALL, shared.style.MUTED)
     l.note:SetPoint("RIGHT", -6, 0)
     l.note:SetWidth(WIDTH - 24 - 40 - NAME - 10)
     l.note:SetJustifyH("RIGHT")
-    shared.style.colour(l.text, shared.style.TEXT)
-    shared.style.colour(l.note, shared.style.MUTED)
     for _, text in ipairs({l.text, l.note}) do
         if text.SetWordWrap then text:SetWordWrap(false) end
     end
@@ -1533,33 +1530,28 @@ local function drawBar(f)
     f.bar:Show()
 end
 
-local function build()
+local function build(parent)
     local style = shared.style
-    local f = CreateFrame("Frame", "MankriksFluffersLoot", UIParent)
+    local f = CreateFrame("Frame", "MankriksFluffersLoot", parent)
     f:SetSize(WIDTH, 200)
-    f:SetPoint("LEFT", 60, 0)
-    f:SetFrameStrata("DIALOG")
-    style.panel(f, "Loot")
-    style.close(f)
     -- Who is handing out, or that this is the demo.
-    f.tag = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.tag:SetPoint("TOPRIGHT", -32, -9)
-    style.colour(f.tag, style.MUTED)
-    f.status = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.status:SetPoint("TOPLEFT", 12, -34)
-    f.status:SetWidth(WIDTH - 24)
+    f.tag = style.text(f, style.SMALL, style.MUTED)
+    f.tag:SetPoint("TOPRIGHT", -12, -10)
+    f.status = style.text(f, style.BODY)
+    f.status:SetPoint("TOPLEFT", 12, -10)
+    f.status:SetWidth(WIDTH - 24 - 170)
     f.status:SetJustifyH("LEFT")
-    style.colour(f.status, style.TEXT)
+    if f.status.SetWordWrap then f.status:SetWordWrap(false) end
 
     f.bar = CreateFrame("StatusBar", nil, f)
-    f.bar:SetSize(WIDTH - 24, 16)
-    f.bar:SetPoint("TOPLEFT", 12, -52)
-    style.border(f.bar, 0.72, 0.50, 0.16, 0.6, "OVERLAY")
+    f.bar:SetSize(WIDTH - 24, 18)
+    f.bar:SetPoint("TOPLEFT", 12, -32)
+    style.nine(f.bar, "ringsmall", "OVERLAY", 0, {0.72, 0.50, 0.16, 0.7})
     f.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
     local behind = f.bar:CreateTexture(nil, "BACKGROUND")
     behind:SetAllPoints(f.bar)
     fill(behind, 0, 0, 0, 0.5)
-    f.bar.text = f.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.bar.text = style.text(f.bar, style.SMALL, {1, 1, 1})
     f.bar.text:SetPoint("CENTER", 0, 0)
     f.bar:Hide()
 
@@ -1570,16 +1562,12 @@ local function build()
     end
 
     f.items, f.rolls = {}, {}
-    f.heading = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    f.heading = style.text(f, style.HEADING, style.GOLD)
     f.heading:SetWidth(WIDTH - 24)
     f.heading:SetJustifyH("LEFT")
-    style.colour(f.heading, style.GOLD)
-    f.resultsHeading = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    f.resultsHeading = style.text(f, style.HEADING, style.GOLD)
     f.resultsHeading:SetText("Winners")
-    style.colour(f.resultsHeading, style.GOLD)
-    f.results = style.colour(f:CreateFontString(nil, "OVERLAY",
-                                                "GameFontHighlight"),
-                             style.TEXT)
+    f.results = style.text(f, style.BODY)
     f.results:SetWidth(WIDTH - 24)
     f.results:SetJustifyH("LEFT")
     if f.results.SetSpacing then f.results:SetSpacing(3) end
@@ -1605,8 +1593,7 @@ local function build()
     f.keep = button("Keep", 72, function() Loot.keep() end)
     f.less = button("-", 22, function() Loot.setSeconds(seconds() - 5) end)
     f.more = button("+", 22, function() Loot.setSeconds(seconds() + 5) end)
-    f.time = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    style.colour(f.time, style.TEXT)
+    f.time = style.text(f, style.SMALL)
     f.masters = {f.roll, f.vendor, f.give, f.keep, f.less, f.more}
     -- Everyone's.
     f.toggle = button("Hide winners", 110, function()
@@ -1616,7 +1603,7 @@ local function build()
         end
     end)
     f.report = button("Report", 70, function() Loot.report() end)
-    f.close = button("Close", 70, function() f:Hide() end)
+    f.close = button("Close", 70, function() shared.tabs.hide() end)
 
     -- The bar moves all the time; the rest is drawn again twice a second
     -- while an item is being rolled for.
@@ -1639,7 +1626,7 @@ local function draw(f)
     f.tag:SetText(demo and "|cffff8040Demo|r" or
                       (looter and ("Looter: " .. tinted(looter, classes)) or ""))
     drawBar(f)
-    local y = rolling and 78 or 54
+    local y = rolling and 58 or 34
     local shown = math.min(#items, ITEM_LINES)
     for i = 1, shown do
         local item = items[i]
@@ -1832,7 +1819,7 @@ local function draw(f)
     f.report:SetPoint("BOTTOMLEFT", 128, 12)
     f.close:ClearAllPoints()
     f.close:SetPoint("BOTTOMRIGHT", -12, 12)
-    f:SetHeight(y + 12 + 44)
+    shared.tabs.size("loot", y + 12 + 46)
 end
 
 function Loot.refresh()
@@ -1847,21 +1834,24 @@ function Loot.refresh()
     end
 end
 
+shared.tabs.add({
+    key = "loot",
+    label = "Loot",
+    place = 3,
+    build = function(parent)
+        window = build(parent)
+        return window
+    end,
+    refresh = function() Loot.refresh() end
+})
+
 function Loot.show()
-    if not window then
-        local ok, built = pcall(build)
-        if not ok or not built then
-            if not Loot.windowFailed then
-                Loot.windowFailed = true
-                say("the loot window could not be made on this client. /gh " ..
-                        "loot roll, give and keep work from chat.")
-            end
-            return
-        end
-        window = built
+    if shared.tabs.show("loot") then return end
+    if not Loot.windowFailed then
+        Loot.windowFailed = true
+        say("the loot window could not be made on this client. /gh " ..
+                "loot roll, give and keep work from chat.")
     end
-    Loot.refresh()
-    window:Show()
 end
 
 -- The countdown the looter's rolls run for.

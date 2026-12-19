@@ -859,6 +859,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     elseif event == "CHAT_MSG_SYSTEM" then
         -- Rolls arrive as system messages.
         if shared.loot then shared.loot.heard(arg1) end
+        if shared.deathRoll then shared.deathRoll.heard(arg1) end
     else
         -- Every other event is a profession window opening or changing.
         scanWindowsSoon()
@@ -866,7 +867,8 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
 end)
 
 SLASH_MANKRIKSFLUFFERS1 = "/gh"
-SLASH_MANKRIKSFLUFFERS2 = "/fluffers"
+-- In case another addon takes /gh.
+SLASH_MANKRIKSFLUFFERS2 = "/ghc"
 SlashCmdList["MANKRIKSFLUFFERS"] = function(msg)
     local command = (msg or ""):lower():match("^%s*(%S*)")
     if command == "scan" then
@@ -919,6 +921,11 @@ SlashCmdList["MANKRIKSFLUFFERS"] = function(msg)
         if shared.loot then
             shared.loot.command((msg or ""):match("^%s*%S+%s*(.*)$"))
         end
+    elseif command == "dr" or command == "deathroll" then
+        -- Capitals kept: a player's name.
+        if shared.deathRoll then
+            shared.deathRoll.command((msg or ""):match("^%s*%S+%s*(.*)$"))
+        end
     elseif command == "" or command == "status" then
         status((msg or ""):lower():find("chat", 1, true) ~= nil)
     else
@@ -929,6 +936,7 @@ SlashCmdList["MANKRIKSFLUFFERS"] = function(msg)
                 "/gh share off stops telling the guild your professions; " ..
                 "/gh raid takes a raid roster from the website; " ..
                 "/gh loot opens the loot window for the master looter; " ..
+                "/gh dr <stake> <player> challenges them to a death roll; " ..
                 "/gh button turns the save button off or on.")
     end
 end

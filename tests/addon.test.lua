@@ -984,6 +984,134 @@ do
   CreateFrame = keep; print = realPrint; C_ChatInfo.SendAddonMessage = realSend
 end
 
+-- Death rolling (DeathRoll.lua): two players roll down from the stake; whoever rolls 1 owes it.
+do
+  local D = S.deathRoll
+  local inParty = {}
+  function IsInRaid() return false end
+  function IsInGroup() return #inParty > 0 end
+  local realUnitName = UnitName
+  function UnitName(unit) local i = tonumber(unit:match("^party(%d)$")); if i then return inParty[i] end return realUnitName(unit) end
+  local whispers, lines, sent = {}, {}, {}
+  function SendChatMessage(text, channel, _, to) lines[#lines + 1] = channel .. (to and (">" .. to) or "") .. ": " .. text end
+  local realSend = C_ChatInfo.SendAddonMessage
+  C_ChatInfo.SendAddonMessage = function(prefix, text, channel, to) assert(prefix == "GHDR1"); sent[#sent + 1] = channel .. (to and (">" .. to) or "") .. " " .. text:gsub("\t", " ") end
+  local chat = {}; local realPrint = print; function print(...) chat[#chat + 1] = table.concat({...}, " ") end
+  local function hears(from, channel, ...) handler(nil, "CHAT_MSG_ADDON", "GHDR1", table.concat({...}, "\t"), channel, from) end
+  local function rolls(who, n, top) handler(nil, "CHAT_MSG_SYSTEM", who .. " rolls " .. n .. " (1-" .. top .. ")") end
+  local function sentLike(pattern) for _, text in ipairs(sent) do if text:match(pattern) then return text end end end
+  local realRandom = math.random
+  local nextRoll
+  math.random = function(a, b) if b and nextRoll then local r = nextRoll; nextRoll = nil; return r end return realRandom(a, b) end
+  local games = function() return g.deathRolls and g.deathRolls.games or {} end
+  assert(D.gold(1250000) == "1,250,000g" and D.gold(500) == "500g")
+
+  -- A guildmate anywhere, not grouped: both copies have the addon, which makes the rolls.
+  slash("dr 1 Jaina"); assert(D.game() == nil, "a stake of 1 is no game")
+  slash("dr 500 Rahn"); assert(D.game() == nil, "nor is one against yourself")
+  slash("dr 500 Jaina")
+  local game = D.game(); local id = game.id
+  assert(game.state == "offered" and game.guest == "Jaina" and sentLike("^WHISPER>Jaina C " .. id:gsub("%-", "%%-") .. " 500 named$"), "the challenge is whispered to her copy")
+  assert(lines[1]:find("^WHISPER>Jaina: Death roll for 500g%? Jaina: /roll 500 to accept"), "and said, in case she has no addon")
+  hears("Thrall-Testrealm", "WHISPER", "A", id); assert(D.game().state == "offered" and sentLike("^WHISPER>Thrall%-Testrealm T "), "someone else cannot take a named challenge")
+  hears("Jaina-Testrealm", "WHISPER", "A", id)
+  assert(D.game().state == "playing" and D.game().mode == "addon" and D.game().turn == "Jaina" and sentLike("^WHISPER>Jaina%-Testrealm S .- 500 addon$"), "she took it: the addon rolls, and she goes first")
+  slash("dr roll"); assert(#D.game().rolls == 0, "not out of turn")
+  hears("Jaina-Testrealm", "WHISPER", "R", id, 900, 500); assert(#D.game().rolls == 0, "a roll above the range is not taken")
+  hears("Thrall-Testrealm", "WHISPER", "R", id, 12, 500); assert(#D.game().rolls == 0, "nor one from someone else")
+  hears("Jaina-Testrealm", "WHISPER", "R", id, 212, 500)
+  assert(D.game().current == 212 and D.game().turn == "Rahn Ken" and D.summary() == "Your roll: 1 to 212. 500g at stake.")
+  nextRoll = 40; slash("dr roll")
+  assert(D.game().current == 40 and D.game().turn == "Jaina" and sentLike("^WHISPER>Jaina%-Testrealm R .- 40 212$"), "this copy's roll is sent to hers")
+  slash("dr 100 Thrall"); assert(D.game().id == id, "one game at a time")
+  local before = #games()
+  hears("Jaina-Testrealm", "WHISPER", "R", id, 1, 40)
+  assert(D.game().state == "over" and D.game().loser == "Jaina" and D.game().winner == "Rahn Ken" and D.summary() == "Jaina rolled 1 and owes Rahn Ken 500g.")
+  local kept = games()[#games()]
+  assert(#games() == before + 1 and kept.winner == "Rahn Ken" and kept.loser == "Jaina" and kept.stake == 500 and kept.id == id, "the game is kept")
+  assert(sentLike("^GUILD F .- Rahn Ken Jaina 500 %d+$"), "and told to the guild")
+  -- Her copy tells the guild the same game: it is counted once. A stranger's word about others is not taken.
+  hears("Jaina-Testrealm", "GUILD", "F", id, "Rahn Ken", "Jaina", 500, now)
+  hears("Thrall-Testrealm", "GUILD", "F", "x-1", "Hamuul", "Jaina", 900, now)
+  hears("Hamuul-Testrealm", "GUILD", "F", "x-2", "Hamuul", "Thrall", 200, now)
+  assert(#games() == before + 2, "once each, and only from one of the two players")
+  local standings = D.table()
+  assert(standings[1].name == "Rahn Ken" and standings[1].net == 500 and standings[1].won == 1 and standings[#standings].name == "Jaina" and standings[#standings].net == -500, "the guild's table, by gold")
+  assert(D.recent(2)[1].winner == "Hamuul" and D.recent(2)[2].loser == "Jaina", "newest first")
+  slash("dr cancel"); assert(D.game() == nil, "a finished game is cleared")
+
+  -- In a party the rolls are real, so a player without the addon can play: they accept by rolling.
+  inParty = {"Cairne Bloodhoof"}; sent, lines = {}, {}
+  function RandomRoll(low, high) rolls("Rahn Ken", nextRoll or 1, high); nextRoll = nil end
+  slash("dr open 300")
+  id = D.game().id
+  assert(D.game().scope == "group" and sentLike("^PARTY C .- 300 open$") and lines[1]:find("^PARTY: Death roll for 300g, first taker: /roll 300"), "offered to the party, in chat too")
+  rolls("Cairne Bloodhoof", 77, 100); assert(D.game().state == "offered", "some other roll is not a taker")
+  rolls("Cairne Bloodhoof", 150, 300)
+  assert(D.game().state == "playing" and D.game().mode == "roll" and D.game().guest == "Cairne Bloodhoof" and D.game().current == 150 and D.game().turn == "Rahn Ken", "his /roll 300 takes it and is the first roll")
+  assert(sentLike("^PARTY T ") and #lines == 1, "the offer is withdrawn; it is this player's roll, so nothing to tell him")
+  nextRoll = 60; slash("dr roll")
+  assert(D.game().current == 60 and lines[2] == "PARTY: Rahn Ken rolled 60. Cairne Bloodhoof: /roll 60", "he is told what to roll")
+  rolls("Cairne Bloodhoof", 9, 100); assert(D.game().current == 60, "a roll from the wrong number does not count")
+  rolls("Cairne Bloodhoof", 9, 60); nextRoll = 1; slash("dr roll")
+  assert(D.game().state == "over" and D.game().loser == "Rahn Ken" and lines[#lines] == "PARTY: Rahn Ken rolled 1 and owes Cairne Bloodhoof 300g.")
+  assert(games()[#games()].winner == "Cairne Bloodhoof" and games()[#games()].stake == 300)
+  slash("dr cancel")
+
+  -- The other side: a guildmate's open offer arrives, this player takes it, and is told it is on.
+  inParty = {}; sent, lines, chat = {}, {}, {}
+  hears("Hamuul-Testrealm", "WHISPER", "C", "h-1", 50, "open"); assert(#D.offers() == 0, "an open offer does not come by whisper")
+  hears("Hamuul-Testrealm", "GUILD", "C", "h-1", 50, "open"); hears("Jaina-Testrealm", "WHISPER", "C", "j-1", 80, "named")
+  assert(#D.offers() == 2 and chat[1]:find("Hamuul offers a death roll for 50g", 1, true) and chat[2]:find("Jaina challenges you", 1, true))
+  slash("dr decline Jaina"); assert(#D.offers() == 1 and sentLike("^WHISPER>Jaina%-Testrealm D j%-1$"), "a named challenge is declined out loud")
+  slash("dr accept"); assert(D.game().state == "asked" and sentLike("^WHISPER>Hamuul%-Testrealm A h%-1$") and #D.offers() == 0)
+  hears("Hamuul-Testrealm", "WHISPER", "S", "h-1", 50, "addon")
+  assert(D.game().state == "playing" and D.game().turn == "Rahn Ken" and D.game().host == "Hamuul", "the taker rolls first")
+  hears("Hamuul-Testrealm", "WHISPER", "X", "h-1"); assert(D.game() == nil and chat[#chat]:find("called the death roll off", 1, true), "called off: nothing owed, nothing kept")
+  -- Taken by someone else first; and an offer nobody takes is forgotten.
+  hears("Hamuul-Testrealm", "GUILD", "C", "h-2", 50, "open"); slash("dr accept"); hears("Hamuul-Testrealm", "GUILD", "T", "h-2")
+  assert(D.game() == nil and chat[#chat]:find("no longer on offer", 1, true))
+  hears("Hamuul-Testrealm", "GUILD", "C", "h-3", 50, "open"); now = now + 700; assert(#D.offers() == 0, "forgotten after ten minutes")
+  -- Withdrawing an offer to the guild tells the guild.
+  sent = {}; slash("dr open 40 guild"); assert(D.game().scope == "guild" and sentLike("^GUILD C .- 40 open$")); slash("dr cancel")
+  assert(D.game() == nil and sentLike("^GUILD T "))
+
+  -- The demo plays a made-up player: nothing sent, said or kept. And the tab draws.
+  local widgets = {}
+  local function widget(kind)
+    local w = { kind = kind, scripts = {}, shown = true }
+    return setmetatable(w, { __index = function(_, method)
+      if method == "SetScript" then return function(self, name, fn) self.scripts[name] = fn end end
+      if method == "SetText" then return function(self, text) self.value = text end end
+      if method == "Show" then return function(self) self.shown = true end end
+      if method == "Hide" then return function(self) self.shown = false end end
+      if method == "IsShown" then return function(self) return self.shown end end
+      if method == "CreateFontString" then return function() return widget("FontString") end end
+      if method == "CreateTexture" then return function() return widget("Texture") end end
+      if method:sub(1, 3) == "Get" then return function() return 0 end end
+      return function() end
+    end })
+  end
+  local keep = CreateFrame
+  function CreateFrame(kind, name) local w = widget(kind); w.name = name; widgets[#widgets + 1] = w; return w end
+  sent, lines = {}, {}; local count = #games()
+  slash("dr demo 100")
+  local f; for _, w in ipairs(widgets) do if w.name == "MankriksFluffersDeathRoll" then f = w end end
+  assert(f and S.tabs.showing("deathroll") and D.demoing() and D.game().turn == "Rahn Ken" and f.roll.shown and f.number.value == "100" and f.status.value == "Your roll: 1 to 100. 100g at stake (demo).")
+  assert(f.table[1].value:find("^1%.  ") and f.recent[1].value:find(" beat ", 1, true), "the guild's table and the recent games show")
+  nextRoll = 30; f.roll.scripts.OnClick(f.roll)
+  assert(D.game().state == "playing" and D.game().current <= 30 and f.rolls[1].value:find("rolled", 1, true), "the made-up player answers (at once, without timers)")
+  for _ = 1, 200 do if D.game().state == "over" then break end; if D.game().turn == "Rahn Ken" then slash("dr roll") end end
+  assert(D.game().state == "over" and f.cancel.value == "Clear" and f.number.value == "1")
+  assert(#sent == 0 and #lines == 0 and #games() == count, "nothing sent, said or kept")
+  f.cancel.scripts.OnClick(f.cancel); assert(D.game() == nil and f.status.value:find("^Set a stake"))
+  -- A challenge by name opens the tab with Accept and Decline.
+  hears("Jaina-Testrealm", "WHISPER", "C", "j-2", 80, "named")
+  assert(f.offers[1].accept.shown and f.offers[1].text.value:find("Jaina", 1, true) and f.offers[1].text.value:find("80g", 1, true))
+  f.offers[1].decline.scripts.OnClick(f.offers[1].decline); assert(#D.offers() == 0 and not f.offers[1].accept.shown)
+  CreateFrame = keep; print = realPrint; C_ChatInfo.SendAddonMessage = realSend; math.random = realRandom; UnitName = realUnitName
+end
+
 -- The guild is made to change its name. The first full roster under the new name brings
 -- along what was saved under the old one; a different guild's record is left alone.
 do

@@ -167,7 +167,14 @@ The addon is called **Guildhall Companion** in game; that name is the `## Title`
 - Every copy shows a Winners panel, which folds away. `/gh loot report` shows the night's loot in a box to copy into Discord, and `/gh loot report raid` or `guild` says it in chat.
 - `/gh loot demo` is for trying it alone: five made-up drops, one of each kind, and six made-up raiders who roll or pass when an item is put up. Nothing is said or sent to anyone and nothing handed out is kept. The same command ends it.
 
-**The window.** The addon has one window with a tab for each part: Raid, Professions and Loot (`addon/MankriksFluffers/Tabs.lua`). A part adds its tab with `shared.tabs.add` when its file loads, and its panel is built the first time the tab is opened, so a new part is a new file and one call. `addon/MankriksFluffers/Style.lua` holds the look they share: dark rounded panels with a thin gold edge, gold headings, dark buttons. It follows OneForAll's look. The rounded shapes are four small pictures drawn by `npm run addon:art`.
+**Death rolling.** `/gh dr` is the Death roll tab (`addon/MankriksFluffers/DeathRoll.lua`). Two players roll in turn, each from 1 to the number the other just rolled, starting from the stake in gold; whoever rolls 1 owes the other the stake.
+
+- `/gh dr 500 Name` challenges a player; `/gh dr open 500` offers it to your group, and `/gh dr open 500 guild` to the guild. The first taker plays and rolls first. Either player can cancel, which owes nothing. There is no timer.
+- In a party or raid the rolls are real `/roll`. A player without the addon accepts by typing the first `/roll`, and the challenger's addon tells them in chat what to roll next.
+- Guildmates who are not grouped can play from anywhere when both have the addon: each addon makes its own player's roll and sends it to the other. Such a roll is only as honest as the copy that made it.
+- Finished games are kept in the saved file (`guild.deathRolls.games`), and each player's addon tells the guild, so everyone online builds the same table of wins, losses and gold. The website does not read these yet. `/gh dr demo` plays a made-up player.
+
+**The window.** The addon has one window with a tab for each part: Raid, Professions, Loot and Death roll (`addon/MankriksFluffers/Tabs.lua`). A part adds its tab with `shared.tabs.add` when its file loads, and its panel is built the first time the tab is opened, so a new part is a new file and one call. `addon/MankriksFluffers/Style.lua` holds the look they share: dark rounded panels with a thin gold edge, gold headings, dark buttons. It follows OneForAll's look. The rounded shapes are four small pictures drawn by `npm run addon:art`.
 
 Only the master looter's messages are listened to, and only they can start rolls and hand out. Soft reserves, reserves set on the website and loot history on the website are not built yet.
 

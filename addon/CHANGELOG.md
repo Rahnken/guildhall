@@ -1,5 +1,13 @@
 # Guildhall Companion: what changed
 
+## 0.11.0 - 2026-12-19
+
+- Death rolling, in a new Death roll tab (`/gh dr`). Two players roll in turn, each from 1 to the number the other just rolled, starting from the stake in gold. Whoever rolls 1 owes the other the stake.
+- Challenge a player by name or target (`/gh dr 500 Name`), or make an open offer to your group or the guild that the first taker plays. Either player can cancel, which owes nothing; there is no timer.
+- In a party or raid the rolls are real `/roll`, so someone without the addon can play: they accept by typing the first `/roll`, and your addon tells them in chat what to roll next.
+- Guildmates who are not grouped can play from anywhere when both have the addon: each addon makes its player's roll and sends it to the other.
+- Finished games are saved, and games between guildmates with the addon fill a guild table of wins, losses and gold. `/gh dr demo` plays a made-up player to try it alone.
+
 ## 0.10.2 - 2026-12-18
 
 - One window with a tab for each part of the addon: Raid, Professions and Loot. `/gh`, `/gh raid` and `/gh loot` open it on their tab, and the loot tab still opens by itself when the master looter's drops arrive.

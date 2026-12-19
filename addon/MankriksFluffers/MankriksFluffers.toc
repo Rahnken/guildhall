@@ -2,7 +2,7 @@
 ## Title: |cff7dd3fcGuildhall Companion|r
 ## Notes: Records the guild roster, guild bank and the guild's professions for your guild's Guildhall website. Helps the master looter run rolls and hand out loot. Shares your current character's professions with guildmates who have the addon (/gh share off stops it); nothing is sent anywhere else.
 ## Author: Rahnken
-## Version: 0.10.2
+## Version: 0.11.0
 ## X-License: GPL-3.0-or-later
 ## IconTexture: Interface\AddOns\MankriksFluffers\icon
 ## X-Website: https://github.com/Rahnken/guildhall
@@ -18,5 +18,6 @@ RecipeIds.lua
 Icons.lua
 Raid.lua
 Loot.lua
+DeathRoll.lua
 Button.lua
 Window.lua

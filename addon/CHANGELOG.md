@@ -7,6 +7,7 @@
 - In a party or raid the rolls are real `/roll`, so someone without the addon can play: they accept by typing the first `/roll`, and your addon tells them in chat what to roll next.
 - Guildmates who are not grouped can play from anywhere when both have the addon: each addon makes its player's roll and sends it to the other.
 - Finished games are saved, and games between guildmates with the addon fill a guild table of wins, losses and gold. `/gh dr demo` plays a made-up player to try it alone.
+- `/fluffers` is gone. `/gh` is the command, and `/ghc` works too in case another addon takes `/gh`.
 
 ## 0.10.2 - 2026-12-18
 

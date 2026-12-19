@@ -867,7 +867,8 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
 end)
 
 SLASH_MANKRIKSFLUFFERS1 = "/gh"
-SLASH_MANKRIKSFLUFFERS2 = "/fluffers"
+-- In case another addon takes /gh.
+SLASH_MANKRIKSFLUFFERS2 = "/ghc"
 SlashCmdList["MANKRIKSFLUFFERS"] = function(msg)
     local command = (msg or ""):lower():match("^%s*(%S*)")
     if command == "scan" then

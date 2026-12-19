@@ -21,7 +21,7 @@ export const ADDON_FOLDER = 'MankriksFluffers'
 export const ADDON_CURSEFORGE_URL =
   'https://www.curseforge.com/wow/addons/mankriks-fluffers-guildhall'
 
-/** Its slash command in game; /fluffers also works. */
+/** Its slash command in game; /ghc also works. */
 export const ADDON_COMMAND = '/gh'
 
 /** SavedVariables file names, newest name first. */

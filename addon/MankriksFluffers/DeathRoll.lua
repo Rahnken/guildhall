@@ -110,14 +110,43 @@ end
 -- The made-up game: nothing is sent, said or kept.
 local demo = false
 
+-- /gh dr debug: while it is on, everything this file sends, hears and
+-- makes of a roll is printed, and the last 300 lines are kept in the saved
+-- file (MankriksFluffersDB.deathRollDebug) to read after a /reload.
+local function debugging()
+    return MankriksFluffersDB and MankriksFluffersDB.deathRollDebugOn
+end
+local function show(value)
+    if type(value) == "string" then return '"' .. value:gsub("\t", " | ") .. '"' end
+    return tostring(value)
+end
+local function debug(...)
+    if not debugging() then return end
+    local parts = {...}
+    for i, part in ipairs(parts) do
+        parts[i] = type(part) == "string" and part or show(part)
+    end
+    local line = table.concat(parts, " ")
+    local kept = MankriksFluffersDB.deathRollDebug or {}
+    MankriksFluffersDB.deathRollDebug = kept
+    kept[#kept + 1] = (type(date) == "function" and date("%H:%M:%S ") or "") ..
+                          line
+    while #kept > 300 do table.remove(kept, 1) end
+    say("|cff9ca3afdr debug:|r " .. line)
+end
+
 local function send(channel, target, ...)
     if demo then return end
     local out = (C_ChatInfo and C_ChatInfo.SendAddonMessage) or SendAddonMessage
     if type(out) ~= "function" or not channel then return end
     local parts = {...}
     for i, part in ipairs(parts) do parts[i] = tostring(part) end
-    pcall(out, PREFIX, table.concat(parts, "\t"), channel,
-          channel == "WHISPER" and address(target) or nil)
+    local to = channel == "WHISPER" and address(target) or nil
+    local ok, result, code = pcall(out, PREFIX, table.concat(parts, "\t"),
+                                   channel, to)
+    debug("sent", show(table.concat(parts, "\t")), "on", channel,
+          to and ("to " .. show(to) .. " (asked for " .. show(target) .. ")") or
+              "", "-> ok", show(ok), "result", show(result), show(code))
 end
 
 -- Says a line where the other player will read it: the group's chat when
@@ -125,6 +154,9 @@ end
 local function tell(name, text)
     if demo or not SendChatMessage then return end
     local channel = name and grouped(name) and groupChannel() or nil
+    debug("said", show(text), "on",
+          channel or (name and ("WHISPER to " .. show(address(name))) or
+              "nothing"), "grouped with them:", show(name and grouped(name)))
     if channel then
         pcall(SendChatMessage, text, channel)
     elseif name then
@@ -260,6 +292,14 @@ function DeathRoll.heard(text)
     if not game or demo or type(text) ~= "string" then return end
     local name, roll, low, high = text:match(rollWords())
     roll, low, high = tonumber(roll), tonumber(low), tonumber(high)
+    if debugging() and (name or text:find("%d+%D+%d+%D+%d+")) then
+        debug("system line", show(text), "read as name", show(name), "roll",
+              show(roll), "from", show(low), "to", show(high), "| pattern",
+              show(rollWords()), "| game:", game.state, show(game.mode),
+              "turn", show(game.turn), "next from", show(game.current), "stake",
+              show(game.stake), "host", show(game.host), "guest",
+              show(game.guest), "| I am", show(me()))
+    end
     if not name or not roll or low ~= 1 then return end
     if game.state == "offered" and mine(game.host) and game.scope ~= "guild" and
         high == game.stake and not mine(name) and
@@ -428,6 +468,11 @@ end
 ---------------------------------------------------------------------------
 
 function DeathRoll.message(message, channel, sender)
+    debug("heard", show(message), "on", show(channel), "from", show(sender),
+          "| I am", show(me()), "| game:",
+          game and (game.state .. " id " .. show(game.id) .. " host " ..
+              show(game.host) .. " guest " .. show(game.guest) .. " turn " ..
+              show(game.turn)) or "none")
     if type(message) ~= "string" or type(sender) ~= "string" then return end
     if key(sender) == key(me()) then return end
     local parts = {}
@@ -522,7 +567,12 @@ function shared.listen()
     if listen then listen() end
     local register = C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix or
                          RegisterAddonMessagePrefix
-    if type(register) == "function" then pcall(register, PREFIX) end
+    if type(register) == "function" then
+        local ok, result = pcall(register, PREFIX)
+        debug("registered", PREFIX, "-> ok", show(ok), "result", show(result))
+    else
+        debug("this client has no way to register", PREFIX)
+    end
 end
 
 function shared.addonMessage(prefix, message, channel, sender)
@@ -932,6 +982,58 @@ function DeathRoll.show()
 end
 
 ---------------------------------------------------------------------------
+-- /gh dr debug
+---------------------------------------------------------------------------
+
+-- Turns the printing on or off ("on", "off"), empties the kept lines
+-- ("clear"), and says how this client names things.
+function DeathRoll.debug(word)
+    local db = MankriksFluffersDB
+    if not db then return end
+    if word == "clear" then
+        db.deathRollDebug = nil
+        say("death roll debug lines cleared.")
+        return
+    end
+    if word == "off" then
+        db.deathRollDebugOn = nil
+        say("death roll debug is off. " ..
+                #(db.deathRollDebug or {}) .. " lines are kept in the saved " ..
+                "file; /gh dr debug clear empties them.")
+        return
+    end
+    db.deathRollDebugOn = true
+    say("death roll debug is on. /gh dr debug off stops it.")
+    local registered = C_ChatInfo and C_ChatInfo.IsAddonMessagePrefixRegistered or
+                           IsAddonMessagePrefixRegistered
+    local first_, surname = UnitName("player")
+    debug("I am", show(me()), "| UnitName gives", show(first_), show(surname),
+          "| short", show(shared.shortName(me())), "| whispered as",
+          show(address(me())))
+    debug("prefix", PREFIX, "registered:",
+          show(type(registered) == "function" and registered(PREFIX) or
+                   "cannot tell"), "| C_ChatInfo.SendAddonMessage",
+          show(C_ChatInfo and C_ChatInfo.SendAddonMessage ~= nil),
+          "| SendAddonMessage", show(SendAddonMessage ~= nil))
+    debug("in guild", show(IsInGuild and IsInGuild()), "| group channel",
+          show(groupChannel()), "| roll line", show(RANDOM_ROLL_RESULT))
+    if UnitExists and UnitExists("target") then
+        local name, more = UnitName("target")
+        debug("target: UnitName gives", show(name), show(more), "| grouped",
+              show(grouped(shared.unitName("target"))), "| whispered as",
+              show(address(shared.unitName("target"))))
+    end
+    for i = 1, 4 do
+        local name, more = UnitName("party" .. i)
+        if name then debug("party" .. i, show(name), show(more)) end
+    end
+    debug("game:",
+          game and (game.state .. " " .. show(game.mode) .. " host " ..
+              show(game.host) .. " guest " .. show(game.guest) .. " turn " ..
+              show(game.turn) .. " next from " .. show(game.current)) or "none")
+end
+
+---------------------------------------------------------------------------
 -- /gh dr
 ---------------------------------------------------------------------------
 
@@ -956,6 +1058,8 @@ function DeathRoll.command(rest)
         DeathRoll.cancel()
     elseif lower == "demo" then
         DeathRoll.demo(more ~= "" and more or nil)
+    elseif lower == "debug" then
+        DeathRoll.debug(more:lower())
     else
         say("/gh dr opens the death roll tab. /gh dr <stake> <player> " ..
                 "challenges them; /gh dr open <stake> offers it to your " ..

@@ -1007,6 +1007,12 @@ do
   assert(D.gold(1250000) == "1,250,000g" and D.gold(500) == "500g")
 
   -- A guildmate anywhere, not grouped: both copies have the addon, which makes the rolls.
+  -- Debugging prints what is sent and heard, and keeps the lines in the saved file.
+  slash("dr debug"); slash("dr 5 Zed"); rolls("Zed", 3, 5); hears("Zed-Testrealm", "WHISPER", "X", "nope"); slash("dr cancel")
+  local kept = table.concat(MankriksFluffersDB.deathRollDebug, "\n")
+  assert(kept:find('sent "C | ', 1, true) and kept:find('to "Zed"', 1, true) and kept:find('system line "Zed rolls 3 (1-5)" read as name "Zed"', 1, true) and kept:find('heard "X | nope" on "WHISPER" from "Zed-Testrealm"', 1, true), kept)
+  slash("dr debug off"); slash("dr debug clear"); assert(MankriksFluffersDB.deathRollDebug == nil and not MankriksFluffersDB.deathRollDebugOn)
+  sent, lines, chat = {}, {}, {}
   slash("dr 1 Jaina"); assert(D.game() == nil, "a stake of 1 is no game")
   slash("dr 500 Rahn"); assert(D.game() == nil, "nor is one against yourself")
   slash("dr 500 Jaina")

@@ -169,6 +169,8 @@ The addon is called **Guildhall Companion** in game; that name is the `## Title`
 
 **Death rolling.** `/gh dr` is the Death roll tab (`addon/MankriksFluffers/DeathRoll.lua`). Two players roll in turn, each from 1 to the number the other just rolled, starting from the stake in gold; whoever rolls 1 owes the other the stake.
 
+- A second number is where the rolls start, for a small stake on a long roll: `/gh dr 2 1000 Name` plays for 2g rolling from 1000. Without it the rolls start from the stake.
+- Messages to a guildmate go over the guild's addon channel with their name on them, not by whisper, because whispering a surnamed character by first name finds nobody. `/gh dr debug` prints everything sent and heard.
 - `/gh dr 500 Name` challenges a player; `/gh dr open 500` offers it to your group, and `/gh dr open 500 guild` to the guild. The first taker plays and rolls first. Either player can cancel, which owes nothing. There is no timer.
 - In a party or raid the rolls are real `/roll`. A player without the addon accepts by typing the first `/roll`, and the challenger's addon tells them in chat what to roll next.
 - Guildmates who are not grouped can play from anywhere when both have the addon: each addon makes its own player's roll and sends it to the other. Such a roll is only as honest as the copy that made it.

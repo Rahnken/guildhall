@@ -1,5 +1,12 @@
 # Guildhall Companion: what changed
 
+## 0.12.0 - 2026-12-21
+
+- A death roll can have a small stake and a long roll: give a number to roll from as well as the stake. `/gh dr 2 1000 Name` plays for 2g rolling from 1000, and the Death roll tab has a Roll from box. Left out, the rolls start from the stake as before. The stake can now be as little as 1g.
+- Fixed challenges never reaching a guildmate who is not in your group. Characters here have surnames and a whisper to the first name alone finds nobody, so guildmates are now reached through the guild's addon channel, which needs no whisper. Both players need this version.
+- A whisper to someone outside the guild is tried again under the other ways of writing their name when the game says nobody goes by the first one.
+- `/gh dr debug` prints what the death roll sends, hears and makes of each roll, and keeps the last 300 lines in the saved file. `/gh dr debug off` stops it.
+
 ## 0.11.0 - 2026-12-19
 
 - Death rolling, in a new Death roll tab (`/gh dr`). Two players roll in turn, each from 1 to the number the other just rolled, starting from the stake in gold. Whoever rolls 1 owes the other the stake.

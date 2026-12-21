@@ -1017,18 +1017,18 @@ do
   slash("dr 500 Rahn"); assert(D.game() == nil, "nor is one against yourself")
   slash("dr 500 Jaina")
   local game = D.game(); local id = game.id
-  assert(game.state == "offered" and game.guest == "Jaina" and sentLike("^WHISPER>Jaina C " .. id:gsub("%-", "%%-") .. " 500 named$"), "the challenge is whispered to her copy")
+  assert(game.state == "offered" and game.guest == "Jaina" and sentLike("^GUILD W Jaina C " .. id:gsub("%-", "%%-") .. " 500 named 500$"), "the challenge is whispered to her copy")
   assert(lines[1]:find("^WHISPER>Jaina: Death roll for 500g%? Jaina: /roll 500 to accept"), "and said, in case she has no addon")
-  hears("Thrall-Testrealm", "WHISPER", "A", id); assert(D.game().state == "offered" and sentLike("^WHISPER>Thrall%-Testrealm T "), "someone else cannot take a named challenge")
+  hears("Thrall-Testrealm", "WHISPER", "A", id); assert(D.game().state == "offered" and sentLike("^GUILD W Thrall T "), "someone else cannot take a named challenge")
   hears("Jaina-Testrealm", "WHISPER", "A", id)
-  assert(D.game().state == "playing" and D.game().mode == "addon" and D.game().turn == "Jaina" and sentLike("^WHISPER>Jaina%-Testrealm S .- 500 addon$"), "she took it: the addon rolls, and she goes first")
+  assert(D.game().state == "playing" and D.game().mode == "addon" and D.game().turn == "Jaina" and sentLike("^GUILD W Jaina S .- 500 addon 500$"), "she took it: the addon rolls, and she goes first")
   slash("dr roll"); assert(#D.game().rolls == 0, "not out of turn")
   hears("Jaina-Testrealm", "WHISPER", "R", id, 900, 500); assert(#D.game().rolls == 0, "a roll above the range is not taken")
   hears("Thrall-Testrealm", "WHISPER", "R", id, 12, 500); assert(#D.game().rolls == 0, "nor one from someone else")
   hears("Jaina-Testrealm", "WHISPER", "R", id, 212, 500)
   assert(D.game().current == 212 and D.game().turn == "Rahn Ken" and D.summary() == "Your roll: 1 to 212. 500g at stake.")
   nextRoll = 40; slash("dr roll")
-  assert(D.game().current == 40 and D.game().turn == "Jaina" and sentLike("^WHISPER>Jaina%-Testrealm R .- 40 212$"), "this copy's roll is sent to hers")
+  assert(D.game().current == 40 and D.game().turn == "Jaina" and sentLike("^GUILD W Jaina R .- 40 212$"), "this copy's roll is sent to hers")
   slash("dr 100 Thrall"); assert(D.game().id == id, "one game at a time")
   local before = #games()
   hears("Jaina-Testrealm", "WHISPER", "R", id, 1, 40)
@@ -1051,7 +1051,7 @@ do
   function RandomRoll(low, high) rolls("Rahn Ken", nextRoll or 1, high); nextRoll = nil end
   slash("dr open 300")
   id = D.game().id
-  assert(D.game().scope == "group" and sentLike("^PARTY C .- 300 open$") and lines[1]:find("^PARTY: Death roll for 300g, first taker: /roll 300"), "offered to the party, in chat too")
+  assert(D.game().scope == "group" and sentLike("^PARTY C .- 300 open 300$") and lines[1]:find("^PARTY: Death roll for 300g, first taker: /roll 300"), "offered to the party, in chat too")
   rolls("Cairne Bloodhoof", 77, 100); assert(D.game().state == "offered", "some other roll is not a taker")
   rolls("Cairne Bloodhoof", 150, 300)
   assert(D.game().state == "playing" and D.game().mode == "roll" and D.game().guest == "Cairne Bloodhoof" and D.game().current == 150 and D.game().turn == "Rahn Ken", "his /roll 300 takes it and is the first roll")
@@ -1069,8 +1069,8 @@ do
   hears("Hamuul-Testrealm", "WHISPER", "C", "h-1", 50, "open"); assert(#D.offers() == 0, "an open offer does not come by whisper")
   hears("Hamuul-Testrealm", "GUILD", "C", "h-1", 50, "open"); hears("Jaina-Testrealm", "WHISPER", "C", "j-1", 80, "named")
   assert(#D.offers() == 2 and chat[1]:find("Hamuul offers a death roll for 50g", 1, true) and chat[2]:find("Jaina challenges you", 1, true))
-  slash("dr decline Jaina"); assert(#D.offers() == 1 and sentLike("^WHISPER>Jaina%-Testrealm D j%-1$"), "a named challenge is declined out loud")
-  slash("dr accept"); assert(D.game().state == "asked" and sentLike("^WHISPER>Hamuul%-Testrealm A h%-1$") and #D.offers() == 0)
+  slash("dr decline Jaina"); assert(#D.offers() == 1 and sentLike("^GUILD W Jaina D j%-1$"), "a named challenge is declined out loud")
+  slash("dr accept"); assert(D.game().state == "asked" and sentLike("^GUILD W Hamuul A h%-1$") and #D.offers() == 0)
   hears("Hamuul-Testrealm", "WHISPER", "S", "h-1", 50, "addon")
   assert(D.game().state == "playing" and D.game().turn == "Rahn Ken" and D.game().host == "Hamuul", "the taker rolls first")
   hears("Hamuul-Testrealm", "WHISPER", "X", "h-1"); assert(D.game() == nil and chat[#chat]:find("called the death roll off", 1, true), "called off: nothing owed, nothing kept")
@@ -1079,8 +1079,34 @@ do
   assert(D.game() == nil and chat[#chat]:find("no longer on offer", 1, true))
   hears("Hamuul-Testrealm", "GUILD", "C", "h-3", 50, "open"); now = now + 700; assert(#D.offers() == 0, "forgotten after ten minutes")
   -- Withdrawing an offer to the guild tells the guild.
-  sent = {}; slash("dr open 40 guild"); assert(D.game().scope == "guild" and sentLike("^GUILD C .- 40 open$")); slash("dr cancel")
+  sent = {}; slash("dr open 40 guild"); assert(D.game().scope == "guild" and sentLike("^GUILD C .- 40 open 40$")); slash("dr cancel")
   assert(D.game() == nil and sentLike("^GUILD T "))
+
+  -- A stake and a number to roll from: 2g at stake, rolling from 1000.
+  sent, lines = {}, {}; slash("dr 2 1000 Jaina")
+  assert(D.game().stake == 2 and D.game().top == 1000 and sentLike("^GUILD W Jaina C .- 2 named 1000$") and lines[1]:find("Death roll for 2g, rolling from 1,000%? Jaina: /roll 1000 to accept. Whoever rolls 1 owes the other 2g"), lines[1])
+  hears("Jaina-Testrealm", "WHISPER", "A", D.game().id); assert(D.game().current == 1000 and sentLike(" S .- 2 addon 1000$"), "the rolls start from 1000, not the stake")
+  hears("Jaina-Testrealm", "WHISPER", "R", D.game().id, 1, 1000); assert(D.game().state == "over" and games()[#games()].stake == 2 and games()[#games()].loser == "Jaina", "2g is what is owed")
+  slash("dr cancel"); sent = {}; slash("dr open 1 100 guild"); assert(D.game().stake == 1 and D.game().top == 100 and sentLike("^GUILD C .- 1 open 100$")); slash("dr cancel")
+  slash("dr 1 Jaina"); assert(D.game() == nil, "a 1g stake needs a number to roll from")
+  hears("Hamuul-Testrealm", "GUILD", "C", "h-9", 5, "open", 1000); assert(D.offers()[1].top == 1000 and D.offers()[1].stake == 5); slash("dr accept")
+  hears("Hamuul-Testrealm", "WHISPER", "S", "h-9", 5, "addon", 1000); assert(D.game().current == 1000 and D.game().stake == 5); slash("dr cancel")
+
+  -- A guildmate is reached on the guild channel: only the copy named takes it.
+  hears("Hamuul-Testrealm", "GUILD", "W", "Someone Else", "C", "w-1", 20, "named", 20); assert(#D.offers() == 0, "meant for another guildmate")
+  hears("Hamuul-Testrealm", "GUILD", "W", "Rahn Ken", "C", "w-1", 20, "named", 20); assert(#D.offers() == 1 and D.offers()[1].scope == "named", "meant for this player")
+  slash("dr decline"); assert(#D.offers() == 0)
+
+  -- Someone outside the guild, with a surname: when the game knows nobody by the name whispered, the next way of writing it is tried.
+  sent, lines, chat = {}, {}, {}; slash("dr 50 Pug Surname")
+  assert(sentLike("^WHISPER>Pug C ") and lines[1]:find("^WHISPER>Pug: "))
+  handler(nil, "CHAT_MSG_SYSTEM", "No player named 'Pug' is currently playing."); handler(nil, "CHAT_MSG_SYSTEM", "No player named 'Pug' is currently playing.")
+  assert(sentLike("^WHISPER>Pug Surname C ") and lines[2]:find("^WHISPER>Pug Surname: ") and #lines == 2, "sent again under the full name, once")
+  handler(nil, "CHAT_MSG_SYSTEM", "No player named 'Pug Surname' is currently playing."); assert(sentLike("^WHISPER>Pug%-Surname C "))
+  handler(nil, "CHAT_MSG_SYSTEM", "No player named 'Pug-Surname' is currently playing."); assert(sentLike("^WHISPER>PugSurname C "))
+  handler(nil, "CHAT_MSG_SYSTEM", "No player named 'PugSurname' is currently playing.")
+  local told = false; for _, line in ipairs(chat) do if line:find("could not whisper Pug Surname", 1, true) then told = true end end; assert(told, "every way failed: the player is told")
+  slash("dr cancel")
 
   -- The demo plays a made-up player: nothing sent, said or kept. And the tab draws.
   local widgets = {}

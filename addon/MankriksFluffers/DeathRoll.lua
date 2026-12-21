@@ -1,6 +1,7 @@
 -- Death rolling: two players roll in turn, each from 1 to the number the
--- other just rolled, starting from the stake in gold. Whoever rolls 1
--- loses and owes the other the stake.
+-- other just rolled, starting from a number the challenger picks (the
+-- stake in gold unless they say otherwise). Whoever rolls 1 loses and owes
+-- the other the stake.
 --
 -- A game starts with a challenge to a named player, or an open one that
 -- the first taker plays:
@@ -20,9 +21,10 @@
 --
 -- Copies talk on the addon channel under PREFIX, fields split by tabs:
 --
---   C <id> <stake> <named|open>     a challenge (whisper, group or guild)
+--   C <id> <stake> <named|open> <top>   a challenge (whisper, group or
+--                                   guild); <top> is where the rolls start
 --   A <id>                          "I accept" (whisper to the challenger)
---   S <id> <stake> <roll|addon>     "you are in": the game starts
+--   S <id> <stake> <roll|addon> <top>   "you are in": the game starts
 --   T <id>                          the challenge is taken, or withdrawn
 --   D <id>                          "no thanks" to a named challenge
 --   R <id> <roll> <from>            a roll made by the addon
@@ -42,7 +44,8 @@ shared.deathRoll = DeathRoll
 
 local PREFIX = "GHDR1"
 -- /roll goes no higher than this.
-local LEAST, MOST = 2, 1000000
+local LEAST, MOST = 2, 1000000 -- where the rolls may start
+local LEAST_STAKE = 1
 local KEEP = 500
 
 local function key(name) return shared.shortName(name):lower() end
@@ -102,9 +105,39 @@ end
 
 -- How each player was last heard from, to whisper them back the same way.
 local heardAs = {}
+
+-- Characters here have surnames and the game does not say how to whisper
+-- one, so each way of writing the name is tried in turn: when the game
+-- answers "No player named ..." that way is crossed off and the whisper
+-- goes out again the next way.
+local bad, waiting = {}, {}
+local function forms(name)
+    local full = shared.shortName(name)
+    local given, rest = full:match("^(%S+)%s+(.+)$")
+    if not given then return {full} end
+    return {given, full, given .. "-" .. rest:gsub("%s+", ""),
+            given .. rest:gsub("%s+", "")}
+end
 local function address(name)
-    return heardAs[key(name)] or heardAs[first(name)] or
-               (name:match("^(%S+)") or name)
+    local heard = heardAs[key(name)] or heardAs[first(name)]
+    if heard and not bad[heard:lower()] then return heard end
+    for _, form in ipairs(forms(name)) do
+        if not bad[form:lower()] then return form end
+    end
+end
+
+-- True for a member of this player's guild.
+local function guildmate(name)
+    if not name or not GetNumGuildMembers or not GetGuildRosterInfo then
+        return false
+    end
+    for i = 1, GetNumGuildMembers() or 0 do
+        local member = GetGuildRosterInfo(i)
+        if type(member) == "string" and key(member) == key(name) then
+            return true
+        end
+    end
+    return false
 end
 
 -- The made-up game: nothing is sent, said or kept.
@@ -135,16 +168,35 @@ local function debug(...)
     say("|cff9ca3afdr debug:|r " .. line)
 end
 
+-- Sends the whisper again once the game says nobody goes by that name.
+local function retry(to, name, again)
+    local list = waiting[to:lower()] or {name = name}
+    waiting[to:lower()] = list
+    list[#list + 1] = again
+end
+
 local function send(channel, target, ...)
     if demo then return end
     local out = (C_ChatInfo and C_ChatInfo.SendAddonMessage) or SendAddonMessage
     if type(out) ~= "function" or not channel then return end
     local parts = {...}
     for i, part in ipairs(parts) do parts[i] = tostring(part) end
-    local to = channel == "WHISPER" and address(target) or nil
-    local ok, result, code = pcall(out, PREFIX, table.concat(parts, "\t"),
-                                   channel, to)
-    debug("sent", show(table.concat(parts, "\t")), "on", channel,
+    local body, to = table.concat(parts, "\t"), nil
+    if channel == "WHISPER" and guildmate(target) then
+        -- A guildmate is reached through the guild's own channel, which
+        -- needs no whisper: only the copy it names takes it.
+        channel, body = "GUILD", "W\t" .. shared.shortName(target) .. "\t" .. body
+    elseif channel == "WHISPER" then
+        to = address(target)
+        if not to then
+            debug("no way left to whisper", show(target))
+            return
+        end
+        local again = {...}
+        retry(to, target, function() send("WHISPER", target, (unpack or table.unpack)(again)) end)
+    end
+    local ok, result, code = pcall(out, PREFIX, body, channel, to)
+    debug("sent", show(body), "on", channel,
           to and ("to " .. show(to) .. " (asked for " .. show(target) .. ")") or
               "", "-> ok", show(ok), "result", show(result), show(code))
 end
@@ -154,14 +206,44 @@ end
 local function tell(name, text)
     if demo or not SendChatMessage then return end
     local channel = name and grouped(name) and groupChannel() or nil
+    local to = not channel and name and address(name) or nil
     debug("said", show(text), "on",
-          channel or (name and ("WHISPER to " .. show(address(name))) or
-              "nothing"), "grouped with them:", show(name and grouped(name)))
+          channel or (to and ("WHISPER to " .. show(to)) or "nothing"),
+          "grouped with them:", show(name and grouped(name)))
     if channel then
         pcall(SendChatMessage, text, channel)
-    elseif name then
-        pcall(SendChatMessage, text, "WHISPER", nil, address(name))
+    elseif to then
+        retry(to, name, function() tell(name, text) end)
+        pcall(SendChatMessage, text, "WHISPER", nil, to)
     end
+end
+
+-- "No player named 'X' is currently playing."
+local function nobody(text)
+    local words = type(ERR_CHAT_PLAYER_NOT_FOUND_S) == "string" and
+                      ERR_CHAT_PLAYER_NOT_FOUND_S or
+                      "No player named '%s' is currently playing."
+    local pattern = "^" ..
+                        words:gsub("[%(%)%.%+%-%*%?%[%]%^%$]", "%%%0")
+            :gsub("%%s", "(.+)") .. "$"
+    local to = text:match(pattern)
+    if not to then return false end
+    local list = waiting[to:lower()]
+    if not list then return bad[to:lower()] or false end
+    waiting[to:lower()] = nil
+    bad[to:lower()] = true
+    debug("the game knows nobody as", show(to), "| next way to write",
+          show(list.name), "is", show(address(list.name)))
+    if address(list.name) then
+        for _, again in ipairs(list) do again() end
+    else
+        -- Every way failed: they are most likely offline. Start afresh
+        -- next time.
+        for _, form in ipairs(forms(list.name)) do bad[form:lower()] = nil end
+        say("could not whisper " .. shared.shortName(list.name) ..
+                ": they may be offline.")
+    end
+    return true
 end
 
 ---------------------------------------------------------------------------
@@ -266,7 +348,7 @@ end
 
 local function begin(mode, peer)
     game.state, game.mode, game.peer = "playing", mode, peer
-    game.current, game.rolls = game.stake, {}
+    game.current, game.rolls = game.top or game.stake, {}
     -- The player who took the challenge rolls first.
     game.turn = game.guest
 end
@@ -289,7 +371,8 @@ end
 -- A roll from 1 to the stake also takes a challenge made to the group or
 -- to that player, so someone without the addon can accept.
 function DeathRoll.heard(text)
-    if not game or demo or type(text) ~= "string" then return end
+    if demo or type(text) ~= "string" then return end
+    if nobody(text) or not game then return end
     local name, roll, low, high = text:match(rollWords())
     roll, low, high = tonumber(roll), tonumber(low), tonumber(high)
     if debugging() and (name or text:find("%d+%D+%d+%D+%d+")) then
@@ -302,7 +385,7 @@ function DeathRoll.heard(text)
     end
     if not name or not roll or low ~= 1 then return end
     if game.state == "offered" and mine(game.host) and game.scope ~= "guild" and
-        high == game.stake and not mine(name) and
+        high == (game.top or game.stake) and not mine(name) and
         (not game.guest or same(game.guest, name)) then
         game.guest = shared.shortName(name)
         begin("roll", false)
@@ -320,16 +403,32 @@ end
 -- What a player does
 ---------------------------------------------------------------------------
 
+-- "500g", or "2g, rolling from 1,000" when the two differ.
+local function terms(stake, top)
+    if not top or top == stake then return gold(stake) end
+    return gold(stake) .. ", rolling from " .. (gold(top):gsub("g$", ""))
+end
+
 -- Challenges `target` for `stake` gold; without a target, the group this
 -- player is in, or with `scope` "guild" or outside a group, the guild.
-function DeathRoll.challenge(stake, target, scope)
+-- The rolls start from `top`, or from the stake when none is given.
+function DeathRoll.challenge(stake, target, scope, top)
     stake = math.floor(tonumber(stake) or 0)
+    top = math.floor(tonumber(top) or 0)
+    if top == 0 then top = stake end
     if busy() then
         say("you are in a death roll already. /gh dr cancel ends it.")
         return false
     end
-    if stake < LEAST or stake > MOST then
-        say("the stake is from " .. LEAST .. " to " .. gold(MOST) .. " of gold.")
+    if stake < LEAST_STAKE or stake > MOST then
+        say("the stake is from " .. LEAST_STAKE .. " to " .. gold(MOST) ..
+                " of gold.")
+        return false
+    end
+    if top < LEAST or top > MOST then
+        say("the rolls start from " .. LEAST .. " to " ..
+                (gold(MOST):gsub("g$", "")) .. ": give a number to roll " ..
+                "from as well as the stake.")
         return false
     end
     if target and target ~= "" then
@@ -353,26 +452,27 @@ function DeathRoll.challenge(stake, target, scope)
     demo = false
     game = {
         id = first(me()) .. "-" .. time() .. "-" .. math.random(1000, 9999),
-        stake = stake, current = stake, host = me(), guest = target,
+        stake = stake, top = top, current = top, host = me(), guest = target,
         state = "offered", scope = scope, rolls = {}
     }
     if scope == "named" then
-        send("WHISPER", target, "C", game.id, stake, "named")
-        tell(target, "Death roll for " .. gold(stake) .. "? " ..
-                 shared.shortName(target) .. ": /roll " .. stake ..
+        send("WHISPER", target, "C", game.id, stake, "named", top)
+        tell(target, "Death roll for " .. terms(stake, top) .. "? " ..
+                 shared.shortName(target) .. ": /roll " .. top ..
                  " to accept. Whoever rolls 1 owes the other " .. gold(stake) ..
                  ".")
-        say("you challenged " .. target .. " for " .. gold(stake) .. ".")
+        say("you challenged " .. target .. " for " .. terms(stake, top) .. ".")
     elseif scope == "group" then
-        send(groupChannel(), nil, "C", game.id, stake, "open")
-        pcall(SendChatMessage, "Death roll for " .. gold(stake) ..
-                  ", first taker: /roll " .. stake ..
+        send(groupChannel(), nil, "C", game.id, stake, "open", top)
+        pcall(SendChatMessage, "Death roll for " .. terms(stake, top) ..
+                  ", first taker: /roll " .. top ..
                   " to accept. Whoever rolls 1 owes the other " .. gold(stake) ..
                   ".", groupChannel())
-        say("you offered the group a death roll for " .. gold(stake) .. ".")
+        say("you offered the group a death roll for " .. terms(stake, top) ..
+                ".")
     else
-        send("GUILD", nil, "C", game.id, stake, "open")
-        say("you offered the guild a death roll for " .. gold(stake) ..
+        send("GUILD", nil, "C", game.id, stake, "open", top)
+        say("you offered the guild a death roll for " .. terms(stake, top) ..
                 ". Guildmates with the addon can take it.")
     end
     DeathRoll.show()
@@ -397,7 +497,8 @@ function DeathRoll.accept(from)
     end
     demo = false
     game = {
-        id = offer.id, stake = offer.stake, current = offer.stake,
+        id = offer.id, stake = offer.stake, top = offer.top,
+        current = offer.top,
         host = offer.from, guest = me(), state = "asked", scope = offer.scope,
         rolls = {}
     }
@@ -479,7 +580,17 @@ function DeathRoll.message(message, channel, sender)
     for part in (message .. "\t"):gmatch("(.-)\t") do parts[#parts + 1] = part end
     local kind, id = parts[1], parts[2]
     local from = shared.shortName(sender)
-    heardAs[key(from)], heardAs[first(from)] = sender, sender
+    if kind == "W" then
+        -- Meant for one guildmate: taken as the whisper it stands in for.
+        if channel ~= "GUILD" or not parts[2] or key(parts[2]) ~= key(me()) then
+            return
+        end
+        table.remove(parts, 1)
+        table.remove(parts, 1)
+        kind, id, channel = parts[1], parts[2], "WHISPER"
+    else
+        heardAs[key(from)], heardAs[first(from)] = sender, sender
+    end
     if kind == "F" then
         -- A finished game, told to the guild by one of its two players.
         local winner, loser = parts[3], parts[4]
@@ -492,15 +603,18 @@ function DeathRoll.message(message, channel, sender)
     end
     if kind == "C" then
         local stake = tonumber(parts[3])
-        if not stake or stake < LEAST or stake > MOST then return end
+        if not stake or stake < LEAST_STAKE or stake > MOST then return end
+        local top = tonumber(parts[5]) or stake
+        if top < LEAST or top > MOST then return end
         local named = parts[4] == "named"
         if named ~= (channel == "WHISPER") then return end
         offers[id] = {
-            id = id, from = from, stake = stake, at = time(),
+            id = id, from = from, stake = stake, top = top, at = time(),
             scope = named and "named" or (channel == "GUILD" and "guild" or "group")
         }
         say(from .. (named and " challenges you to" or " offers") ..
-                " a death roll for " .. gold(stake) .. ". /gh dr accept takes it.")
+                " a death roll for " .. terms(stake, top) ..
+                ". /gh dr accept takes it.")
         -- A challenge to this player by name opens the tab.
         if named then DeathRoll.show() else DeathRoll.refresh() end
         return
@@ -528,7 +642,7 @@ function DeathRoll.message(message, channel, sender)
         end
         game.guest = from
         begin(grouped(from) and "roll" or "addon", true)
-        send("WHISPER", from, "S", id, game.stake, game.mode)
+        send("WHISPER", from, "S", id, game.stake, game.mode, game.top)
         if game.scope ~= "named" then
             send(game.scope == "guild" and "GUILD" or groupChannel(), nil, "T", id)
         end
@@ -536,6 +650,7 @@ function DeathRoll.message(message, channel, sender)
     elseif kind == "S" then
         if game.state ~= "asked" or not same(game.host, from) then return end
         game.stake = tonumber(parts[3]) or game.stake
+        game.top = tonumber(parts[5]) or game.top or game.stake
         begin(parts[4] == "roll" and "roll" or "addon", true)
         say("the death roll with " .. from .. " is on. You roll first.")
     elseif kind == "D" then
@@ -608,20 +723,23 @@ end
 
 -- A game against a made-up player, to try the tab alone. Nothing is sent
 -- or said to anyone and the game is not kept.
-function DeathRoll.demo(stake)
+function DeathRoll.demo(stake, top)
     if busy() and not demo then
         say("finish or cancel your death roll first.")
         return
     end
     stake = math.floor(tonumber(stake) or 1000)
-    stake = math.max(LEAST, math.min(MOST, stake))
+    stake = math.max(LEAST_STAKE, math.min(MOST, stake))
+    top = math.max(LEAST, math.min(MOST, math.floor(tonumber(top) or stake)))
     demo = true
     game = {
-        id = "demo-" .. time(), stake = stake, host = DEMO_NAME, guest = me(),
+        id = "demo-" .. time(), stake = stake, top = top, host = DEMO_NAME,
+        guest = me(),
         scope = "named", rolls = {}
     }
     begin("addon", true)
-    say("death roll demo against " .. DEMO_NAME .. " for " .. gold(stake) ..
+    say("death roll demo against " .. DEMO_NAME .. " for " ..
+            terms(stake, top) ..
             ": nothing is sent and nothing is kept. You roll first.")
     DeathRoll.show()
 end
@@ -686,7 +804,7 @@ function DeathRoll.summary()
                    (game.guest and shared.shortName(game.guest) or
                        (game.scope == "guild" and "a guildmate" or
                            "someone in the group")) .. " to take " ..
-                   gold(game.stake) .. "."
+                   terms(game.stake, game.top) .. "."
     elseif game.state == "asked" then
         return "Waiting to hear from " .. there .. "."
     elseif game.state == "over" then
@@ -732,11 +850,15 @@ local function build(parent)
         return b
     end
     label("Stake", 12)
-    f.stake = input(56, 70, true)
-    label("Player", 142)
-    f.player = input(190, 150)
+    f.stake = input(52, 54, true)
+    label("Roll from", 114)
+    f.top = input(176, 54, true)
+    label("Player", 238)
+    f.player = input(284, 92)
     local function stake() return tonumber(f.stake:GetText()) or 0 end
-    f.challenge = button("Challenge", 90, function()
+    -- Left empty, the rolls start from the stake.
+    local function top() return tonumber(f.top:GetText()) end
+    f.challenge = button("Challenge", 84, function()
         local name = f.player:GetText()
         if type(name) ~= "string" or name == "" then
             name = (UnitIsPlayer and UnitIsPlayer("target")) and
@@ -747,14 +869,17 @@ local function build(parent)
                     "your group or guild.")
             return
         end
-        DeathRoll.challenge(stake(), name)
+        DeathRoll.challenge(stake(), name, nil, top())
     end)
-    f.challenge:SetPoint("TOPLEFT", 354, -34)
-    f.open = button("Open", 60, function() DeathRoll.challenge(stake()) end)
-    f.open:SetPoint("TOPLEFT", 450, -34)
-    f.guild = button("Guild", 60,
-                     function() DeathRoll.challenge(stake(), nil, "guild") end)
-    f.guild:SetPoint("TOPLEFT", 516, -34)
+    f.challenge:SetPoint("TOPLEFT", 384, -34)
+    f.open = button("Open", 54, function()
+        DeathRoll.challenge(stake(), nil, nil, top())
+    end)
+    f.open:SetPoint("TOPLEFT", 474, -34)
+    f.guild = button("Guild", 54, function()
+        DeathRoll.challenge(stake(), nil, "guild", top())
+    end)
+    f.guild:SetPoint("TOPLEFT", 534, -34)
 
     f.rules = {}
     for i = 1, 4 do f.rules[i] = style.rule(f, WIDTH - 24) end
@@ -806,8 +931,9 @@ local function build(parent)
     f.recentHeading:SetText("Recent games")
     f.recent = lines(RECENT_LINES, style.SMALL)
 
-    f.demo = button("Demo", 70, function() DeathRoll.demo(stake() >= LEAST and
-                                                               stake() or nil) end)
+    f.demo = button("Demo", 70, function()
+        DeathRoll.demo(stake() >= LEAST_STAKE and stake() or nil, top())
+    end)
     f.demo:SetPoint("BOTTOMLEFT", 12, 12)
     f.close = button("Close", 70, function() shared.tabs.hide() end)
     f.close:SetPoint("BOTTOMRIGHT", -12, 12)
@@ -851,7 +977,7 @@ local function draw(f)
             end
             place(row.text, 12, y + 4)
             row.text:SetText(offer.from .. "  |c" .. style.GOLD_CODE ..
-                                 gold(offer.stake) .. "|r  |c" ..
+                                 terms(offer.stake, offer.top) .. "|r  |c" ..
                                  style.MUTED_CODE ..
                                  (offer.scope == "named" and "to you" or
                                      ("open to the " .. offer.scope)) .. "|r")
@@ -1044,10 +1170,15 @@ function DeathRoll.command(rest)
     if rest == "" then
         DeathRoll.show()
     elseif tonumber(word) then
-        DeathRoll.challenge(word, more)
+        -- /gh dr 2 1000 Name: 2g at stake, rolling from 1000.
+        local top, name = more:match("^(%d+)%s+(.+)$")
+        DeathRoll.challenge(word, name or more, nil, top)
     elseif lower == "open" then
         local stake, where = more:match("^(%S*)%s*(.*)$")
-        DeathRoll.challenge(stake, nil, where:lower() == "guild" and "guild" or nil)
+        local top, after = where:match("^(%d+)%s*(.*)$")
+        if top then where = after end
+        DeathRoll.challenge(stake, nil,
+                            where:lower() == "guild" and "guild" or nil, top)
     elseif lower == "accept" then
         DeathRoll.accept(more)
     elseif lower == "decline" then
@@ -1057,13 +1188,16 @@ function DeathRoll.command(rest)
     elseif lower == "cancel" then
         DeathRoll.cancel()
     elseif lower == "demo" then
-        DeathRoll.demo(more ~= "" and more or nil)
+        local stake, top = more:match("^(%S*)%s*(%S*)$")
+        DeathRoll.demo(stake ~= "" and stake or nil, top ~= "" and top or nil)
     elseif lower == "debug" then
         DeathRoll.debug(more:lower())
     else
         say("/gh dr opens the death roll tab. /gh dr <stake> <player> " ..
                 "challenges them; /gh dr open <stake> offers it to your " ..
-                "group, and /gh dr open <stake> guild to the guild; /gh dr " ..
+                "group, and /gh dr open <stake> guild to the guild. A " ..
+                "second number after the stake is where the rolls start: " ..
+                "/gh dr 2 1000 <player>. /gh dr " ..
                 "accept, decline, roll and cancel; /gh dr demo plays a " ..
                 "made-up player.")
     end

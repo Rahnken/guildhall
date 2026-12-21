@@ -1,5 +1,10 @@
 # Guildhall Companion: what changed
 
+## 0.12.1 - 2026-12-21
+
+- A death roll challenge to a guildmate by name is matched to the guild roster more loosely, so typing only their first name, or the roster listing them without a surname, still reaches them over the guild channel.
+- `/gh dr debug` says whether the player challenged was found in the guild.
+
 ## 0.12.0 - 2026-12-21
 
 - A death roll can have a small stake and a long roll: give a number to roll from as well as the stake. `/gh dr 2 1000 Name` plays for 2g rolling from 1000, and the Death roll tab has a Roll from box. Left out, the rolls start from the stake as before. The stake can now be as little as 1g.

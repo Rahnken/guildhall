@@ -126,18 +126,27 @@ local function address(name)
     end
 end
 
--- True for a member of this player's guild.
+-- The guild's own name for this player when they are a member, however
+-- the name was typed: in full, or the first name alone. A full match is
+-- taken over a first-name one.
 local function guildmate(name)
     if not name or not GetNumGuildMembers or not GetGuildRosterInfo then
-        return false
+        return nil
     end
+    local loose
     for i = 1, GetNumGuildMembers() or 0 do
         local member = GetGuildRosterInfo(i)
-        if type(member) == "string" and key(member) == key(name) then
-            return true
+        if type(member) == "string" then
+            if key(member) == key(name) then
+                return shared.shortName(member)
+            end
+            if not loose and first(member) == first(name) and
+                (key(member) == first(member) or key(name) == first(name)) then
+                loose = shared.shortName(member)
+            end
         end
     end
-    return false
+    return loose
 end
 
 -- The made-up game: nothing is sent, said or kept.
@@ -182,10 +191,16 @@ local function send(channel, target, ...)
     local parts = {...}
     for i, part in ipairs(parts) do parts[i] = tostring(part) end
     local body, to = table.concat(parts, "\t"), nil
-    if channel == "WHISPER" and guildmate(target) then
+    local member = channel == "WHISPER" and guildmate(target)
+    if channel == "WHISPER" then
+        debug("is", show(target), "a guildmate?", show(member or false),
+              "| roster holds", show(GetNumGuildMembers and
+                                         GetNumGuildMembers() or 0))
+    end
+    if member then
         -- A guildmate is reached through the guild's own channel, which
         -- needs no whisper: only the copy it names takes it.
-        channel, body = "GUILD", "W\t" .. shared.shortName(target) .. "\t" .. body
+        channel, body = "GUILD", "W\t" .. member .. "\t" .. body
     elseif channel == "WHISPER" then
         to = address(target)
         if not to then
@@ -582,7 +597,10 @@ function DeathRoll.message(message, channel, sender)
     local from = shared.shortName(sender)
     if kind == "W" then
         -- Meant for one guildmate: taken as the whisper it stands in for.
-        if channel ~= "GUILD" or not parts[2] or key(parts[2]) ~= key(me()) then
+        local full = parts[2] and key(parts[2]) ~= first(parts[2])
+        if channel ~= "GUILD" or not parts[2] or
+            (full and key(me()) ~= first(me()) and key(parts[2]) ~= key(me())) or
+            not same(parts[2], me()) then
             return
         end
         table.remove(parts, 1)

@@ -1096,6 +1096,10 @@ do
   hears("Hamuul-Testrealm", "GUILD", "W", "Someone Else", "C", "w-1", 20, "named", 20); assert(#D.offers() == 0, "meant for another guildmate")
   hears("Hamuul-Testrealm", "GUILD", "W", "Rahn Ken", "C", "w-1", 20, "named", 20); assert(#D.offers() == 1 and D.offers()[1].scope == "named", "meant for this player")
   slash("dr decline"); assert(#D.offers() == 0)
+  hears("Hamuul-Testrealm", "GUILD", "W", "Rahn Other", "C", "w-2", 20, "named", 20); assert(#D.offers() == 0, "another Rahn")
+  hears("Hamuul-Testrealm", "GUILD", "W", "Rahn", "C", "w-3", 20, "named", 20); assert(#D.offers() == 1, "the roster gave only a first name"); slash("dr decline")
+  -- Typed in another case: still found in the guild, and sent under the guild's name for them.
+  sent = {}; slash("dr 20 jaina"); assert(sentLike("^GUILD W Jaina C "), sent[1]); slash("dr cancel")
 
   -- Someone outside the guild, with a surname: when the game knows nobody by the name whispered, the next way of writing it is tried.
   sent, lines, chat = {}, {}, {}; slash("dr 50 Pug Surname")
